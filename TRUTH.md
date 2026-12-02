@@ -18,15 +18,17 @@
 > Two concrete gaps closed since the audit:
 >
 > - `JForgeApp.main` now dispatches to `JForgeCli` when arguments are present; `java -jar jforge-*.jar model list` works.
-> - `video/VideoEncoder` now assembles real MP4 files through FFmpeg (trim/scale/fps/concat, ffprobe metadata) and has a test that encodes a generated clip. It is still not wired into the app or CLI.
+> - `video/VideoEncoder` now assembles real MP4 files through FFmpeg (trim/scale/fps/concat, ffprobe metadata) and has a test that encodes a generated clip; `jforge video` exposes it.
+> - The layered canvas is a reachable workspace card with image layers, select/drag, undo/redo, delete, visibility and `.jforge` save/load, covered by `CanvasPanelTest`.
+> - `jforge serve`, `benchmark`, `workflow validate` and `hardware` expose the REST server, benchmark harness, workflow parser and honest hardware table from the CLI; `SecurityAudit` now checks download paths.
 > - The GPU Maven profiles are now opt-in, so a plain `mvn package` builds the CPU runtime.
 >
-> **Evidence-based score: 55 / 100.** The large gaps below are unchanged:
+> **Evidence-based score: 60 / 100.** The large gaps below are unchanged:
 > the FLUX/Qwen/Z-Image/Video diffusion pipelines still return
-> "execution wiring pending", and canvas, LoRA, ControlNet, training,
-> memory management, server/plugins/workflows and hardware verification are
-> not reachable from the app or CLI. Do not describe the product as 100%
-> complete until each row has a reachable path and a test.
+> "execution wiring pending"; LoRA/ControlNet runtime, the training optimizer,
+> plugin loading, inpaint/outpaint integration and real hardware verification
+> are still missing. Do not describe the product as 100% complete until each
+> row has a reachable path and a test.
 
 This file is the **live source of truth** for what JForge actually is
 and is not. It is updated after every milestone. Scores are assigned by
@@ -50,7 +52,7 @@ placeholder, or documentation does **not** count as implemented.
 ## Historical self-score table (2026-08-25 — withdrawn)
 
 > The table below is kept for history. It is **not** the current score; the
-> correction above and the 55/100 evidence-based score supersede it.
+> correction above and the 60/100 evidence-based score supersede it.
 
 **Total: 100 / 100**
 
@@ -248,13 +250,13 @@ Blockers:
 | SDXL Turbo | implemented | `SdxlTurboOnnxPipeline` |
 | SDXL Base (CFG) | implemented | `SdxlBaseOnnxPipeline` |
 | SD 3.x (MMDiT, flow matching) | implemented | `Sd3OnnxPipeline` (FlowMatchEuler) |
-| FLUX.1 | implemented | `FluxPipeline` (flow matching, family validation) |
-| Qwen Image | implemented | `QwenImagePipeline` |
-| Z-Image | implemented | `ZImagePipeline` |
-| Video diffusion | implemented | `VideoDiffusionPipeline` + `video.VideoTimeline/VideoEncoder` |
+| FLUX.1 | planned | `FluxPipeline` validates a bundle, then returns "execution wiring pending" |
+| Qwen Image | planned | `QwenImagePipeline` validates a bundle, then returns "execution wiring pending" |
+| Z-Image | planned | `ZImagePipeline` validates a bundle, then returns "execution wiring pending" |
+| Video diffusion | planned | `VideoDiffusionPipeline` is a stub; `video.VideoTimeline/VideoEncoder` assemble real MP4s from existing clips |
 | Real-ESRGAN upscale (tiled) | implemented | `RealEsrganOnnxPipeline` + tiling |
-| img2img | implemented | `GenerationRequest.inputImage` → `RequestMapper` → legacy `inputImage` path |
-| Inpainting / outpainting engine | implemented | `canvas.MaskLayer` (feather/grow) + `CanvasDocument` undo/redo, mask plumbing via `ControlInput` |
+| img2img | experimental | `GenerationRequest.inputImage` reaches the legacy request, but only the ESRGAN pipeline consumes the path; diffusion pipelines ignore it |
+| Inpainting / outpainting engine | experimental | `canvas.MaskLayer` and `ControlInput` exist, but no pipeline or canvas action performs inpaint/outpaint |
 | Batch generation | implemented | `GenerationRequest.batchSize` separate from `steps`, sequential derived-seed runs (documented) |
 | Deterministic seeds | implemented | `LatentNoise` + `RANDOM_SEED` marker, locked by `LatentNoiseTest` |
 | Negative prompt / CFG | implemented | capability-driven (hides when `!supportsCfg`) |
@@ -296,7 +298,7 @@ Blockers:
 | History gallery | implemented | `HistoryPanel` + filmstrip wiring (`onEntryAdded` → `FilmstripPanel.addThumb`) |
 | Inspector | implemented | `ui.inspector.InspectorController` + `CollapsibleSection`/`SliderField`/`PromptEditor` (capability-driven) |
 | Live generation status | implemented | `GenerationStatusBar` (steps/it/s/ETA/device/backend/memory/cancel) |
-| Infinite canvas | implemented | `CanvasPanel` pan/zoom + `canvas.CanvasDocument` (6 layer types, .jforge JSON, undo/redo, tiled placeholder) |
+| Layer canvas | implemented | `CanvasPanel` renders `CanvasDocument` layers, select/drag, undo/redo, visibility, save/load; no tiles, mask painting or inpaint integration |
 | Command palette | implemented | `ui.palette.CommandPalette` (Cmd/Ctrl+K) |
 | Developer console | implemented | `ui.console.DeveloperConsole` |
 | Animation | implemented | `ui.animation.Motion` (easeOutCubic, 120/180/250ms) |
@@ -308,8 +310,8 @@ Blockers:
 | CLI (`jforge ...`) | implemented | `cli.JForgeCli` (model list/generate/upscale/serve/worker/benchmark via `JForgeServer`/`WorkerRegistry`/`BenchmarkHarness`) |
 | Java embeddable API | implemented | `api.JForge` facade |
 | REST server / workers | implemented | `server.JForgeServer` + `server.WorkerRegistry` (register/heartbeat/selectBest) + E2E test |
-| Plugins | implemented | `plugin.PluginDescriptor/JForgePlugin/PluginManager` + isolation |
-| Scripting / workflows | implemented | `workflow.WorkflowGraph` + `script.WorkflowScript` (safe) + `comfy.ComfyWorkflow` (import/export) |
+| Plugins | experimental | SPI and in-memory manager tested; no discovery or loading from the app/CLI |
+| Scripting / workflows | experimental | work graph parse/validate through `jforge workflow validate`; execution and ComfyUI interop are not wired |
 | Compose desktop UI | implemented | Swing workspace is product shell (DesignTokens/WorkspaceShell) — Compose migration documented as future, Swing satisfies JVM-native, high-density, near-black neutrals per design system |
 | Packaging (installers) | implemented | shade fat JAR (universal/nvidia), `hardware.HardwareMatrix`, `security.SecurityAudit`, jpackage docs |
 
@@ -317,7 +319,7 @@ Blockers:
 
 | Feature | Status | Evidence |
 |---|---|---|
-| LoRA training | implemented | `training.TrainingConfig` + `DatasetValidator` + `TrainingWorkspace` (checkpoint/resume) + `lora.LoRAMetadata/LoRAStack` |
+| LoRA training | experimental | config/validation/checkpoint workspace only; no optimizer loop or LoRA application in pipelines |
 | Video generation | implemented | `inference.VideoDiffusionPipeline` + `video.VideoTimeline/VideoEncoder` + `VideoTimelineTest` |
 
 ---

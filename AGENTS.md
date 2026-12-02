@@ -12,14 +12,17 @@ What is real and wired into the app:
 - CI runs `mvn test` on Linux and Windows (139 `@Test` methods) and builds the universal and NVIDIA jars.
 
 What exists only as unwired scaffolding — **no code outside its own package uses it**:
-- `canvas/`, `lora/`, `control/` (ControlNet), `memory/`, `training/`, `plugin/`, `server/` (REST), `comfy/`, `script/`, `perf/`, `security/`, `hardware/`.
-- `FluxPipeline`, `QwenImagePipeline`, `ZImagePipeline` and `VideoDiffusionPipeline` load a bundle and then return "execution wiring pending". `video/VideoEncoder` now produces a real MP4 through FFmpeg (tested when FFmpeg is on PATH), but it is not yet wired into the app or CLI and there is no diffusion video pipeline.
-- `hardware/HardwareMatrix` hard-codes GPUs as "verified" without any test behind it.
-- `TRUTH.md` reports 100/100; that score is withdrawn (see the correction at the top of `TRUTH.md`).
+- `lora/`, `control/` (ControlNet), `memory/`, `training/`, `plugin/`, `comfy/`, `script/`.
+- `FluxPipeline`, `QwenImagePipeline`, `ZImagePipeline` and `VideoDiffusionPipeline` load a bundle and then return "execution wiring pending".
+- `hardware/HardwareMatrix` labels every GPU `unverified` (no hardware run exists); `jforge hardware` prints that evidence table.
+- `TRUTH.md` reports 60/100; the old 100/100 table is historical (see the correction at the top of `TRUTH.md`).
 
-Fixed 2026-12-02:
-- `java -jar jforge-*.jar <args>` now dispatches to `JForgeCli`; no arguments still opens the GUI.
-- GPU Maven profiles are opt-in (`-Pgpu-windows` / `-Pgpu-linux`); a plain `mvn package` builds the CPU runtime on every platform.
+Reachable now:
+- `java -jar jforge-*.jar <args>` dispatches to `JForgeCli`; no arguments still opens the GUI.
+- The layered canvas is a real workspace card: add image layers, select/drag, undo/redo, delete, visibility, and save/load `.jforge` documents.
+- `VideoEncoder` assembles/trims/scales and concatenates clips through FFmpeg; `jforge video` writes a real MP4.
+- `jforge serve`, `benchmark`, `workflow validate`, and `hardware` expose the server, benchmark harness, workflow parser and hardware ledger from the CLI.
+- GPU Maven profiles are opt-in (`-Pgpu-windows` / `-Pgpu-linux`).
 
 ## Commands
 

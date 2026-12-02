@@ -4,11 +4,21 @@ import atri.palaash.jforge.api.GenerationRequest;
 import atri.palaash.jforge.api.GenerationResult;
 import atri.palaash.jforge.api.ImageInput;
 import atri.palaash.jforge.api.JForge;
+import atri.palaash.jforge.hardware.HardwareMatrix;
+import atri.palaash.jforge.perf.BenchmarkHarness;
+import atri.palaash.jforge.perf.BenchmarkResult;
+import atri.palaash.jforge.server.JForgeServer;
+import atri.palaash.jforge.video.VideoEncoder;
+import atri.palaash.jforge.video.VideoTimeline;
+import atri.palaash.jforge.workflow.WorkflowGraph;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CountDownLatch;
 
 /**
  * Headless command-line interface that reuses the same engine as the
@@ -48,6 +58,21 @@ public final class JForgeCli {
                 }
                 case "upscale" -> {
                     return upscale(forge, Arrays.copyOfRange(args, 1, args.length));
+                }
+                case "video" -> {
+                    return video(Arrays.copyOfRange(args, 1, args.length));
+                }
+                case "benchmark" -> {
+                    return benchmark(forge, Arrays.copyOfRange(args, 1, args.length));
+                }
+                case "workflow" -> {
+                    return workflow(Arrays.copyOfRange(args, 1, args.length));
+                }
+                case "serve" -> {
+                    return serve(forge, Arrays.copyOfRange(args, 1, args.length));
+                }
+                case "hardware" -> {
+                    return hardware();
                 }
                 default -> {
                     System.out.println("Unknown command: " + command);
@@ -157,6 +182,109 @@ public final class JForgeCli {
         return builder.build();
     }
 
+    private int video(String[] args) {
+        String timelinePath = value(args, "timeline", null);
+        String out = value(args, "out", null);
+        if (timelinePath == null || out == null) {
+            System.out.println("Usage: jforge video --timeline <scene.json> --out <video.mp4> " +
+                    "[--width N] [--height N] [--fps N] [--codec h264|h265|vp9] [--bitrate K]");
+            return 1;
+        }
+        Path timelineFile = Path.of(timelinePath);
+        if (!Files.isRegularFile(timelineFile)) {
+            System.out.println("[jforge] Timeline not found: " + timelineFile.toAbsolutePath());
+            return 1;
+        }
+        if (!VideoEncoder.available()) {
+            System.out.println("[jforge] FFmpeg is required for video encoding. Install ffmpeg or set JFORGE_FFMPEG.");
+            return 1;
+        }
+        try {
+            VideoTimeline timeline = VideoTimeline.loadFrom(timelineFile);
+            VideoEncoder.EncodeRequest request = new VideoEncoder.EncodeRequest(
+                    Path.of(out),
+                    value(args, "codec", "h264"),
+                    intValue(args, "width", 512),
+                    intValue(args, "height", 512),
+                    intValue(args, "fps", 30),
+                    intValue(args, "bitrate", 4000));
+            VideoEncoder.encode(timeline, request);
+            Map<String, Object> info = VideoEncoder.probe(request.outputPath());
+            System.out.println("[jforge] Wrote " + request.outputPath() + " " + info);
+            return 0;
+        } catch (Exception e) {
+            System.out.println("[jforge] Video encode failed: " + e.getMessage());
+            return 1;
+        }
+    }
+
+    private int benchmark(JForge forge, String[] args) {
+        String model = value(args, "model", null);
+        if (model == null) {
+            System.out.println("Usage: jforge benchmark --model <id> [--prompt \"...\"] [--steps N] " +
+                    "[--width N] [--height N] [--runs N]");
+            return 1;
+        }
+        int steps = intValue(args, "steps", 20);
+        int width = intValue(args, "width", 512);
+        int height = intValue(args, "height", 512);
+        int runs = Math.max(1, intValue(args, "runs", 1));
+        List<BenchmarkResult> results = BenchmarkHarness.benchmark(forge,
+                new BenchmarkHarness.RunConfig(model, width, height, steps, runs));
+        BenchmarkResult avg = BenchmarkHarness.average(results);
+        System.out.printf("[jforge] %s: %.2f it/s, avg %.0f ms, peak %.1f MB%n",
+                model, avg.stepsPerSecond(), avg.totalMillis(), avg.peakMemoryBytes() / (1024.0 * 1024.0));
+        return 0;
+    }
+
+    private int workflow(String[] args) {
+        if (args.length < 2 || !"validate".equals(args[0])) {
+            System.out.println("Usage: jforge workflow validate --file <workflow.json>");
+            return 1;
+        }
+        String file = value(args, "file", null);
+        if (file == null) {
+            System.out.println("Usage: jforge workflow validate --file <workflow.json>");
+            return 1;
+        }
+        try {
+            WorkflowGraph graph = WorkflowGraph.loadFrom(Path.of(file));
+            System.out.println("[jforge] Workflow OK: " + graph.name() + " v" + graph.version()
+                    + ", " + graph.nodes().size() + " nodes, " + graph.edges().size() + " edges");
+            return 0;
+        } catch (Exception e) {
+            System.out.println("[jforge] Invalid workflow: " + e.getMessage());
+            return 1;
+        }
+    }
+
+    private int hardware() {
+        System.out.println("GPU\tBACKEND\tSTATUS\tNOTES");
+        for (HardwareMatrix.Entry entry : HardwareMatrix.all()) {
+            System.out.println(entry.gpu() + "\t" + entry.backend() + "\t" + entry.status() + "\t" + entry.notes());
+        }
+        System.out.println("Verified entries: " + HardwareMatrix.verifiedCount());
+        return 0;
+    }
+
+    private int serve(JForge forge, String[] args) {
+        int port = intValue(args, "port", 8080);
+        try (JForgeServer server = new JForgeServer(forge, port)) {
+            server.start();
+            System.out.println("[jforge] REST server listening on http://127.0.0.1:" + server.port());
+            CountDownLatch stopped = new CountDownLatch(1);
+            Runtime.getRuntime().addShutdownHook(new Thread(stopped::countDown));
+            stopped.await();
+            return 0;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return 0;
+        } catch (IOException e) {
+            System.out.println("[jforge] Could not start server: " + e.getMessage());
+            return 1;
+        }
+    }
+
     static String value(String[] args, String key, String fallback) {
         for (int i = 0; i < args.length - 1; i++) {
             if (("--" + key).equals(args[i])) {
@@ -186,6 +314,11 @@ public final class JForgeCli {
         System.out.println("  jforge model list");
         System.out.println("  jforge generate --model <id> --prompt \"...\" [options]");
         System.out.println("  jforge upscale --model <id> --image <path> [--width N] [--height N]");
+        System.out.println("  jforge video --timeline <scene.json> --out <video.mp4> [--width N] [--height N] [--fps N]");
+        System.out.println("  jforge benchmark --model <id> [--steps N] [--runs N] [--width N] [--height N]");
+        System.out.println("  jforge workflow validate --file <workflow.json>");
+        System.out.println("  jforge serve [--port N]");
+        System.out.println("  jforge hardware");
         System.out.println();
         System.out.println("Options:");
         System.out.println("  --steps N   denoising steps (default 20)");

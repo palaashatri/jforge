@@ -69,6 +69,17 @@ java -jar jforge-universal.jar generate --model sd_v15_onnx --prompt "a cat" --s
 
 # upscale an image
 java -jar jforge-universal.jar upscale --model realesrgan --image photo.png
+
+# assemble a video timeline (needs ffmpeg on PATH or JFORGE_FFMPEG)
+java -jar jforge-universal.jar video --timeline scene.json --out clip.mp4 --width 512 --height 512 --fps 30
+
+# benchmark a model
+java -jar jforge-universal.jar benchmark --model sd_v15_onnx --steps 20 --runs 3
+
+# validate a workflow graph / serve the REST API / show hardware evidence
+java -jar jforge-universal.jar workflow validate --file workflow.json
+java -jar jforge-universal.jar serve --port 8080
+java -jar jforge-universal.jar hardware
 ```
 
 Running the jar without arguments opens the desktop app.
@@ -89,23 +100,24 @@ try (JForge forge = JForge.create()) {
 ```
 
 ## Not yet built (honest list)
-The following are **planned** per [docs/PRODUCT_GOAL.txt](docs/PRODUCT_GOAL.txt). Some have
-scaffolding classes in the source tree, but none is wired into the app or CLI yet: infinite canvas / layers, img2img, inpainting/outpainting, LoRA,
-ControlNet, training, video, REST server/worker, plugins, workflow graph,
-Compose desktop UI, installers, benchmark harness. Do not report these
-as working.
+The following are **planned** per [docs/PRODUCT_GOAL.txt](docs/PRODUCT_GOAL.txt) or only
+partially wired. Do not report these as working end to end: img2img, inpainting/outpainting,
+LoRA/ControlNet runtime application, the training optimizer loop, diffusion video
+generation (FFmpeg timeline assembly works), plugin discovery/loading, workflow execution
+(validation works), Compose desktop UI, and signed installers. The canvas supports layers,
+move/select, undo/redo and save/load, but mask painting and inpaint/outpaint integration
+are still missing.
 
 ## Roadmap
 
 In priority order — each item is something a user would notice:
 
-1. ~~**Make the CLI reachable from the jar**~~ — done: `JForgeApp` dispatches to `JForgeCli` when arguments are present.
-2. **Image-to-image and inpainting in the workspace**: the request API already accepts an input image; wire it to the canvas with a mask brush.
-3. **LoRA support end to end**: apply `LoRAStack` weights in the SD 1.5/SDXL pipelines, with a picker in the inspector.
-4. **FLUX.1 schnell** as the first modern model family, wired to the existing pipeline SPI with a golden-image test.
-5. **Generation queue with cancel and a history you can re-run** (manifest round-tripping already exists).
-6. **Installers**: `jpackage` builds for macOS, Windows and Linux so users don't need a JDK.
-7. **Delete or finish the remaining scaffolding** (`video/`, `training/`, `plugin/`, `comfy/`, `server/`) so the codebase only contains features that work.
+1. **Image-to-image and inpainting in the workspace**: the request API already accepts an input image; wire it to the canvas with a mask brush.
+2. **LoRA support end to end**: apply `LoRAStack` weights in the SD 1.5/SDXL pipelines, with a picker in the inspector.
+3. **FLUX.1 schnell** as the first modern model family, wired to the existing pipeline SPI with a golden-image test.
+4. **Generation queue with cancel and a history you can re-run** (manifest round-tripping already exists).
+5. **Installers**: `jpackage` builds for macOS, Windows and Linux so users don't need a JDK.
+6. **Delete or finish the remaining scaffolding** (`video/`, `training/`, `plugin/`, `comfy/`, `server/`) so the codebase only contains features that work.
 
 ## Downloads
 
@@ -151,10 +163,22 @@ mvn clean compile exec:java
 mvn -B test -Dort.artifactId=onnxruntime
 ```
 
-The suite (139 tests) covers the typed request API, scheduler math —
+The suite (148 tests) covers the typed request API, scheduler math —
 including hand-computed golden values for every schedule and step
 formula — CLIP/T5 tokenizers against real fixtures, the legacy engine
-bridge, CLI argument parsing, and manifest round-tripping.
+bridge, CLI argument parsing, canvas editing, video encoding, and manifest
+round-tripping.
+
+### Build an installer
+
+```bash
+mvn clean package -DskipTests -Dort.artifactId=onnxruntime
+python scripts/package-installer.py --jar target/jforge-1.0.0-SNAPSHOT.jar --version 1.0.0 --dest dist
+```
+
+This produces an app-image ZIP plus the host installer type (MSI/DMG/DEB)
+when `jpackage` is available. Installers are **unsigned**; signing secrets are
+not part of this repository.
 
 ## CI / CD
 

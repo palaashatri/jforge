@@ -24,6 +24,21 @@ class VideoTimelineTest {
         assertEquals(0, tl.clipCount());
     }
 
+    @Test void savesAndLoadsTimeline(@TempDir Path tmp) throws Exception {
+        VideoTimeline tl = new VideoTimeline();
+        tl.addClip(new VideoTimeline.Clip("c1", "a.mp4", 0.5, 2.0, 24));
+        tl.addClip(new VideoTimeline.Clip("c2", "b.mp4", 1.0, 1.5, 30));
+        Path file = tmp.resolve("scene.json");
+        tl.saveTo(file);
+        assertTrue(Files.size(file) > 0);
+
+        VideoTimeline loaded = VideoTimeline.loadFrom(file);
+        assertEquals(2, loaded.clipCount());
+        assertEquals(3.5, loaded.durationSec(), 1e-9);
+        assertEquals("b.mp4", loaded.clips().get(1).sourcePath());
+        assertEquals(30, loaded.clips().get(1).fps());
+    }
+
     @Test void encodesRealVideoWithFfmpeg(@TempDir Path tmp) throws Exception {
         assumeTrue(VideoEncoder.available(), "ffmpeg not installed");
         Path source = makeTestClip(tmp.resolve("source.mp4"), "red");
