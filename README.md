@@ -62,15 +62,16 @@ The same engine runs without any UI:
 
 ```bash
 # list registered models
-# (use -cp + the CLI class: `java -jar` always opens the desktop app)
-java -cp jforge-universal.jar atri.palaash.jforge.cli.JForgeCli model list
+java -jar jforge-universal.jar model list
 
 # generate (same flags as the desktop form)
-java -cp jforge-universal.jar atri.palaash.jforge.cli.JForgeCli generate --model sd_v15_onnx --prompt "a cat" --steps 20 --seed 42 --width 512 --height 512
+java -jar jforge-universal.jar generate --model sd_v15_onnx --prompt "a cat" --steps 20 --seed 42 --width 512 --height 512
 
 # upscale an image
-java -cp jforge-universal.jar atri.palaash.jforge.cli.JForgeCli upscale --model realesrgan --image photo.png
+java -jar jforge-universal.jar upscale --model realesrgan --image photo.png
 ```
+
+Running the jar without arguments opens the desktop app.
 
 Java applications can embed the engine directly — no Swing/UI classes on
 this path:
@@ -98,7 +99,7 @@ as working.
 
 In priority order — each item is something a user would notice:
 
-1. **Make the CLI reachable from the jar**: dispatch to `JForgeCli` in `JForgeApp.main` when arguments are given, so `java -jar jforge.jar generate …` works as documented.
+1. ~~**Make the CLI reachable from the jar**~~ — done: `JForgeApp` dispatches to `JForgeCli` when arguments are present.
 2. **Image-to-image and inpainting in the workspace**: the request API already accepts an input image; wire it to the canvas with a mask brush.
 3. **LoRA support end to end**: apply `LoRAStack` weights in the SD 1.5/SDXL pipelines, with a picker in the inspector.
 4. **FLUX.1 schnell** as the first modern model family, wired to the existing pipeline SPI with a golden-image test.
@@ -127,15 +128,14 @@ java -jar jforge-nvidia.jar
 Requires **Java 21+** and **Maven 3.8+**.
 
 ```bash
-# Universal build (CPU + CoreML). On Linux/Windows a plain `mvn package`
-# builds the GPU variant (OS-activated profile), so name the artifact explicitly:
+# Universal build (CPU + CoreML on macOS)
 mvn clean package -DskipTests -Dort.artifactId=onnxruntime
 
 # NVIDIA GPU build (CUDA + TensorRT)
-mvn clean package -DskipTests -Dort.artifactId=onnxruntime_gpu
-
-# Force CPU-only
-mvn clean package -DskipTests -Dort.artifactId=onnxruntime
+mvn clean package -DskipTests -Pgpu-windows   # Windows
+mvn clean package -DskipTests -Pgpu-linux     # Linux
+# or name the runtime directly:
+mvn clean package -DskipTests -Dort.artifactId=onnxruntime_gpu -Djar.classifier=-nvidia
 ```
 
 ### Run from source

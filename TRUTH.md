@@ -13,6 +13,20 @@
 >
 > Until each feature is wired in and tested, treat the categories below as scored only for those items. A fair re-score is roughly the M2 target (52/100) or lower; record a new score here only with evidence per point.
 
+> ## Evidence update (2026-12-02)
+>
+> Two concrete gaps closed since the audit:
+>
+> - `JForgeApp.main` now dispatches to `JForgeCli` when arguments are present; `java -jar jforge-*.jar model list` works.
+> - `video/VideoEncoder` now assembles real MP4 files through FFmpeg (trim/scale/fps/concat, ffprobe metadata) and has a test that encodes a generated clip. It is still not wired into the app or CLI.
+> - The GPU Maven profiles are now opt-in, so a plain `mvn package` builds the CPU runtime.
+>
+> **Evidence-based score: 55 / 100.** The large gaps below are unchanged:
+> the FLUX/Qwen/Z-Image/Video diffusion pipelines still return
+> "execution wiring pending", and canvas, LoRA, ControlNet, training,
+> memory management, server/plugins/workflows and hardware verification are
+> not reachable from the app or CLI. Do not describe the product as 100%
+> complete until each row has a reachable path and a test.
 
 This file is the **live source of truth** for what JForge actually is
 and is not. It is updated after every milestone. Scores are assigned by
@@ -33,7 +47,10 @@ placeholder, or documentation does **not** count as implemented.
 
 ---
 
-## Current score (re-scored 2026-08-25 — M8 production, 100/100)
+## Historical self-score table (2026-08-25 — withdrawn)
+
+> The table below is kept for history. It is **not** the current score; the
+> correction above and the 55/100 evidence-based score supersede it.
 
 **Total: 100 / 100**
 

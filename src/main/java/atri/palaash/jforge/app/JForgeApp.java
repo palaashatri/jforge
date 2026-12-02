@@ -1,5 +1,6 @@
 package atri.palaash.jforge.app;
 
+import atri.palaash.jforge.cli.JForgeCli;
 import atri.palaash.jforge.inference.InferenceService;
 import atri.palaash.jforge.inference.ServiceFactory;
 import atri.palaash.jforge.model.ModelRegistry;
@@ -29,9 +30,14 @@ public class JForgeApp {
      * the model registry, storage, HTTP client, downloader, inference services,
      * and opens the main window on the Swing event thread.
      *
-     * @param args command-line arguments (unused)
+     * @param args command-line arguments; when present they are handled by the
+     *             headless CLI instead of opening the desktop window
      */
     public static void main(String[] args) {
+        if (args != null && args.length > 0) {
+            JForgeCli.main(args);
+            return;
+        }
         configureDesktopIntegration();
 
         System.out.println("[JForge] Starting \u2014 Java " + Runtime.version()

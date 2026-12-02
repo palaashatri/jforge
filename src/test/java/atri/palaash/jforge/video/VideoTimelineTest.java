@@ -3,10 +3,13 @@ package atri.palaash.jforge.video;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 class VideoTimelineTest {
     @Test void addAndDuration() {
@@ -20,12 +23,54 @@ class VideoTimelineTest {
         tl.clear();
         assertEquals(0, tl.clipCount());
     }
-    @Test void encodeWritesFile(@TempDir Path tmp) throws Exception {
+
+    @Test void encodesRealVideoWithFfmpeg(@TempDir Path tmp) throws Exception {
+        assumeTrue(VideoEncoder.available(), "ffmpeg not installed");
+        Path source = makeTestClip(tmp.resolve("source.mp4"), "red");
         VideoTimeline tl = new VideoTimeline();
-        tl.addClip(new VideoTimeline.Clip("c1", "a.mp4", 0, 1.0, 30));
-        Path out = tmp.resolve("out").resolve("video.json");
-        VideoEncoder.encode(tl, new VideoEncoder.EncodeRequest(out, "h264", 512, 512, 30, 4000));
-        assertTrue(Files.exists(out));
-        assertTrue(VideoEncoder.probe(out).containsKey("exists"));
+        tl.addClip(new VideoTimeline.Clip("c1", source.toString(), 0, 1.0, 30));
+
+        Path out = tmp.resolve("out").resolve("video.mp4");
+        VideoEncoder.encode(tl, new VideoEncoder.EncodeRequest(out, "h264", 320, 240, 30, 1000));
+
+        assertTrue(Files.isRegularFile(out));
+        assertTrue(Files.size(out) > 100);
+        Map<String, Object> probe = VideoEncoder.probe(out);
+        assertEquals(true, probe.get("exists"));
+        assertEquals(320, probe.get("width"));
+        assertEquals(240, probe.get("height"));
+        assertEquals(1.0, ((Number) probe.get("duration")).doubleValue(), 0.25);
+    }
+
+    @Test void rejectsMissingClipSource(@TempDir Path tmp) {
+        VideoTimeline tl = new VideoTimeline();
+        tl.addClip(new VideoTimeline.Clip("c1", tmp.resolve("missing.mp4").toString(), 0, 1.0, 30));
+        IOException error = assertThrows(IOException.class, () -> VideoEncoder.encode(
+                tl, new VideoEncoder.EncodeRequest(tmp.resolve("out.mp4"), "h264", 64, 64, 30, 0)));
+        assertTrue(error.getMessage().contains("not found") || error.getMessage().contains("FFmpeg"));
+    }
+
+    @Test void rejectsEmptyTimeline(@TempDir Path tmp) {
+        assertThrows(IllegalArgumentException.class, () -> VideoEncoder.encode(
+                new VideoTimeline(),
+                new VideoEncoder.EncodeRequest(tmp.resolve("out.mp4"), "h264", 64, 64, 30, 0)));
+    }
+
+    private static Path makeTestClip(Path out, String color) throws Exception {
+        String ffmpeg = System.getenv("JFORGE_FFMPEG");
+        if (ffmpeg == null || ffmpeg.isBlank()) {
+            ffmpeg = "ffmpeg";
+        }
+        Process p = new ProcessBuilder(
+                ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
+                "-f", "lavfi", "-i", "color=c=" + color + ":s=320x240:d=2:r=30",
+                "-c:v", "libx264", "-pix_fmt", "yuv420p", out.toString())
+                .redirectErrorStream(true)
+                .start();
+        String log = new String(p.getInputStream().readAllBytes());
+        if (!p.waitFor(120, java.util.concurrent.TimeUnit.SECONDS) || p.exitValue() != 0) {
+            throw new IOException("could not build test clip: " + log);
+        }
+        return out;
     }
 }

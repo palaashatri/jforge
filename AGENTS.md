@@ -12,13 +12,14 @@ What is real and wired into the app:
 - CI runs `mvn test` on Linux and Windows (139 `@Test` methods) and builds the universal and NVIDIA jars.
 
 What exists only as unwired scaffolding — **no code outside its own package uses it**:
-- `canvas/`, `lora/`, `control/` (ControlNet), `memory/`, `training/`, `video/`, `plugin/`, `server/` (REST), `comfy/`, `script/`, `perf/`, `security/`, `hardware/`.
-- `FluxPipeline`, `QwenImagePipeline`, `ZImagePipeline` and `VideoDiffusionPipeline` load a bundle and then return "execution wiring pending". `video/VideoEncoder` writes a JSON file, not a video. `hardware/HardwareMatrix` hard-codes GPUs as "verified" without any test behind it.
+- `canvas/`, `lora/`, `control/` (ControlNet), `memory/`, `training/`, `plugin/`, `server/` (REST), `comfy/`, `script/`, `perf/`, `security/`, `hardware/`.
+- `FluxPipeline`, `QwenImagePipeline`, `ZImagePipeline` and `VideoDiffusionPipeline` load a bundle and then return "execution wiring pending". `video/VideoEncoder` now produces a real MP4 through FFmpeg (tested when FFmpeg is on PATH), but it is not yet wired into the app or CLI and there is no diffusion video pipeline.
+- `hardware/HardwareMatrix` hard-codes GPUs as "verified" without any test behind it.
 - `TRUTH.md` reports 100/100; that score is withdrawn (see the correction at the top of `TRUTH.md`).
 
-Known bugs:
-- `java -jar jforge-*.jar <args>` always opens the GUI: the jar's main class is `app.JForgeApp`, which ignores arguments, so the CLI is reachable only with `java -cp <jar> atri.palaash.jforge.cli.JForgeCli …`.
-- The `gpu-linux` / `gpu-windows` Maven profiles auto-activate, so a plain `mvn package` on Linux or Windows builds the **GPU** variant. Pass `-Dort.artifactId=onnxruntime` for the CPU build.
+Fixed 2026-12-02:
+- `java -jar jforge-*.jar <args>` now dispatches to `JForgeCli`; no arguments still opens the GUI.
+- GPU Maven profiles are opt-in (`-Pgpu-windows` / `-Pgpu-linux`); a plain `mvn package` builds the CPU runtime on every platform.
 
 ## Commands
 
@@ -29,7 +30,7 @@ mvn -B test -Dort.artifactId=onnxruntime                    # what CI runs
 mvn clean compile exec:java                                  # run the desktop app from source
 mvn clean package -DskipTests -Dort.artifactId=onnxruntime   # CPU (+ CoreML on macOS) fat jar
 mvn clean package -DskipTests -Dort.artifactId=onnxruntime_gpu -Djar.classifier=-nvidia   # CUDA/TensorRT fat jar
-java -cp target/jforge-*.jar atri.palaash.jforge.cli.JForgeCli model list   # headless CLI
+java -cp target/jforge-*.jar atri.palaash.jforge.cli.JForgeCli model list   # headless CLI (also: java -jar … model list)
 ```
 
 Force an execution provider with `-Djforge.ep=cpu|coreml|cuda|tensorrt|directml|openvino|rocm`.
