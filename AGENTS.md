@@ -12,16 +12,16 @@ What is real and wired into the app:
 - CI runs `mvn test` on Linux and Windows (139 `@Test` methods) and builds the universal and NVIDIA jars.
 
 What exists only as unwired scaffolding — **no code outside its own package uses it**:
-- `lora/`, `control/` (ControlNet), `memory/`, `training/`, `plugin/`, `comfy/`, `script/`.
+- `lora/`, `control/` (ControlNet), `memory/`, `training/`, `script/`.
 - `FluxPipeline`, `QwenImagePipeline`, `ZImagePipeline` and `VideoDiffusionPipeline` load a bundle and then return "execution wiring pending".
 - `hardware/HardwareMatrix` labels every GPU `unverified` (no hardware run exists); `jforge hardware` prints that evidence table.
-- `TRUTH.md` reports 60/100; the old 100/100 table is historical (see the correction at the top of `TRUTH.md`).
+- `TRUTH.md` reports 62/100; the old 100/100 table is historical (see the correction at the top of `TRUTH.md`).
 
 Reachable now:
 - `java -jar jforge-*.jar <args>` dispatches to `JForgeCli`; no arguments still opens the GUI.
-- The layered canvas is a real workspace card: add image layers, select/drag, undo/redo, delete, visibility, and save/load `.jforge` documents.
+- The layered canvas is a real workspace card: add image layers, select/drag, brush-paint persisted mask layers, undo/redo, delete, visibility, and save/load `.jforge` documents.
 - `VideoEncoder` assembles/trims/scales and concatenates clips through FFmpeg; `jforge video` writes a real MP4.
-- `jforge serve`, `benchmark`, `workflow validate`, and `hardware` expose the server, benchmark harness, workflow parser and hardware ledger from the CLI.
+- `jforge serve`, `benchmark`, `workflow validate`, `comfy import|export`, `plugin list` and `hardware` expose the server, benchmark harness, workflow/Comfy parsers, ServiceLoader plugins and hardware ledger from the CLI.
 - GPU Maven profiles are opt-in (`-Pgpu-windows` / `-Pgpu-linux`).
 
 ## Commands

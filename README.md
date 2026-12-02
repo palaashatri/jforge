@@ -80,6 +80,8 @@ java -jar jforge-universal.jar benchmark --model sd_v15_onnx --steps 20 --runs 3
 java -jar jforge-universal.jar workflow validate --file workflow.json
 java -jar jforge-universal.jar serve --port 8080
 java -jar jforge-universal.jar hardware
+java -jar jforge-universal.jar plugin list
+java -jar jforge-universal.jar comfy import --file comfy.json --out workflow.json
 ```
 
 Running the jar without arguments opens the desktop app.
@@ -103,8 +105,8 @@ try (JForge forge = JForge.create()) {
 The following are **planned** per [docs/PRODUCT_GOAL.txt](docs/PRODUCT_GOAL.txt) or only
 partially wired. Do not report these as working end to end: img2img, inpainting/outpainting,
 LoRA/ControlNet runtime application, the training optimizer loop, diffusion video
-generation (FFmpeg timeline assembly works), plugin discovery/loading, workflow execution
-(validation works), Compose desktop UI, and signed installers. The canvas supports layers,
+generation (FFmpeg timeline assembly works), workflow execution (validation and Comfy
+import/export work), Compose desktop UI, and signed installers. The canvas supports layers,
 move/select, undo/redo and save/load, but mask painting and inpaint/outpaint integration
 are still missing.
 
@@ -163,7 +165,7 @@ mvn clean compile exec:java
 mvn -B test -Dort.artifactId=onnxruntime
 ```
 
-The suite (148 tests) covers the typed request API, scheduler math —
+The suite (150 tests) covers the typed request API, scheduler math —
 including hand-computed golden values for every schedule and step
 formula — CLIP/T5 tokenizers against real fixtures, the legacy engine
 bridge, CLI argument parsing, canvas editing, video encoding, and manifest

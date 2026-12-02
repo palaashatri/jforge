@@ -37,6 +37,9 @@ public class CanvasPanel extends JPanel {
     private Point dragStart;
     private Point layerDragStart;
     private boolean draggingLayer;
+    private ToolRail.Tool tool = ToolRail.Tool.SELECT;
+    private BufferedImage maskImage;
+    private String maskLayerId;
     private final Map<String, Image> imageCache = new HashMap<>();
 
     public CanvasPanel() {
@@ -61,6 +64,13 @@ public class CanvasPanel extends JPanel {
             @Override public void mousePressed(MouseEvent e) {
                 requestFocusInWindow();
                 dragStart = e.getPoint();
+                if (tool == ToolRail.Tool.BRUSH) {
+                    Point docPoint = toDocumentPoint(e.getPoint());
+                    if (docPoint != null) {
+                        paintMaskAt(docPoint.x, docPoint.y, 24);
+                    }
+                    return;
+                }
                 Optional<Layer> hit = layerAt(e.getPoint());
                 if (hit.isPresent()) {
                     selectedLayerId = hit.get().id();
@@ -74,6 +84,13 @@ public class CanvasPanel extends JPanel {
             }
 
             @Override public void mouseDragged(MouseEvent e) {
+                if (tool == ToolRail.Tool.BRUSH) {
+                    Point docPoint = toDocumentPoint(e.getPoint());
+                    if (docPoint != null) {
+                        paintMaskAt(docPoint.x, docPoint.y, 24);
+                    }
+                    return;
+                }
                 if (draggingLayer && selectedLayerId != null && layerDragStart != null) {
                     int dx = (int) Math.round((e.getX() - layerDragStart.x) / zoom);
                     int dy = (int) Math.round((e.getY() - layerDragStart.y) / zoom);
@@ -91,6 +108,9 @@ public class CanvasPanel extends JPanel {
             }
 
             @Override public void mouseReleased(MouseEvent e) {
+                if (tool == ToolRail.Tool.BRUSH) {
+                    finishMaskStroke();
+                }
                 dragStart = null;
                 layerDragStart = null;
                 draggingLayer = false;
@@ -132,9 +152,94 @@ public class CanvasPanel extends JPanel {
 
     public CanvasDocument getDocument() { return document; }
 
+    public void setTool(ToolRail.Tool tool) {
+        this.tool = tool != null ? tool : ToolRail.Tool.SELECT;
+        setCursor(Cursor.getPredefinedCursor(tool == ToolRail.Tool.BRUSH
+                ? Cursor.CROSSHAIR_CURSOR : Cursor.DEFAULT_CURSOR));
+    }
+
+    public ToolRail.Tool getTool() { return tool; }
+
+    /** Create (or select) a full-document mask layer for brush painting. */
+    public MaskLayer ensureMaskLayer() {
+        Optional<Layer> selected = getSelectedLayer();
+        if (selected.isPresent() && selected.get() instanceof MaskLayer mask) {
+            maskLayerId = mask.id();
+            if (maskImage == null) {
+                loadMaskImage(mask);
+            }
+            return mask;
+        }
+        MaskLayer mask = new MaskLayer(document.width(), document.height());
+        document.addLayer(mask);
+        selectedLayerId = mask.id();
+        maskLayerId = mask.id();
+        maskImage = new BufferedImage(document.width(), document.height(), BufferedImage.TYPE_INT_ARGB);
+        return mask;
+    }
+
+    /** Paint a white brush dab at document coordinates, creating a mask if needed. */
+    public void paintMaskAt(int docX, int docY, int radius) {
+        MaskLayer mask = ensureMaskLayer();
+        int x = Math.max(0, Math.min(document.width(), docX));
+        int y = Math.max(0, Math.min(document.height(), docY));
+        Graphics2D g = maskImage.createGraphics();
+        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        g.setColor(Color.WHITE);
+        g.fillOval(x - radius, y - radius, radius * 2, radius * 2);
+        g.dispose();
+        selectedLayerId = mask.id();
+        repaint();
+    }
+
+    /** Persist the painted mask and store its path in the document layer. */
+    public void finishMaskStroke() {
+        if (maskImage == null || maskLayerId == null) return;
+        try {
+            Path dir = Path.of(System.getProperty("user.home"), ".jforge", "canvas-masks");
+            java.nio.file.Files.createDirectories(dir);
+            Path file = dir.resolve(maskLayerId + ".png");
+            ImageIO.write(maskImage, "png", file.toFile());
+            document.findById(maskLayerId).ifPresent(layer -> {
+                if (layer instanceof MaskLayer old) {
+                    document.replaceLayer(new MaskLayer(old.id(), old.name(), old.x(), old.y(),
+                            old.width(), old.height(), old.opacity(), old.visible(), file.toString(),
+                            old.feather(), old.grow()));
+                }
+            });
+            repaint();
+        } catch (IOException ignored) {
+            // A failed mask save must not break painting in the current session.
+        }
+    }
+
+    private void loadMaskImage(MaskLayer mask) {
+        if (mask.maskPath() == null || mask.maskPath().isBlank()) {
+            if (maskImage == null || maskImage.getWidth() != document.width()
+                    || maskImage.getHeight() != document.height()) {
+                maskImage = new BufferedImage(document.width(), document.height(), BufferedImage.TYPE_INT_ARGB);
+            }
+            return;
+        }
+        try {
+            BufferedImage loaded = ImageIO.read(Path.of(mask.maskPath()).toFile());
+            maskImage = loaded != null ? loaded : new BufferedImage(document.width(), document.height(), BufferedImage.TYPE_INT_ARGB);
+        } catch (IOException | RuntimeException ignored) {
+            maskImage = new BufferedImage(document.width(), document.height(), BufferedImage.TYPE_INT_ARGB);
+        }
+    }
+
+    private Point toDocumentPoint(Point point) {
+        Rectangle doc = documentRect();
+        if (!doc.contains(point)) return null;
+        return new Point((int) ((point.x - doc.x) / zoom), (int) ((point.y - doc.y) / zoom));
+    }
+
     public void setDocument(CanvasDocument document) {
         this.document = document != null ? document : new CanvasDocument(1024, 1024);
         this.selectedLayerId = null;
+        this.maskImage = null;
+        this.maskLayerId = null;
         this.imageCache.clear();
         repaint();
     }
@@ -333,6 +438,22 @@ public class CanvasPanel extends JPanel {
             return;
         }
         if (layer instanceof MaskLayer) {
+            MaskLayer mask = (MaskLayer) layer;
+            if (mask.maskPath() != null && !mask.maskPath().isBlank()) {
+                Image maskImg = imageCache.get(layer.id());
+                if (maskImg == null) {
+                    try {
+                        maskImg = ImageIO.read(Path.of(mask.maskPath()).toFile());
+                    } catch (IOException | RuntimeException ignored) {
+                        maskImg = null;
+                    }
+                    if (maskImg != null) imageCache.put(layer.id(), maskImg);
+                }
+                if (maskImg != null) {
+                    g2.drawImage(maskImg, lx, ly, lw, lh, null);
+                    return;
+                }
+            }
             g2.setColor(new Color(0xEF4444));
             g2.fillRect(lx, ly, lw, lh);
             drawOutline(g2, lx, ly, lw, lh, new Color(0xF87171));

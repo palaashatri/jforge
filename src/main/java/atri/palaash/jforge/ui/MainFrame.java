@@ -184,6 +184,7 @@ public class MainFrame extends JFrame {
 
         /* ── Workspace shell (M1) ─────────────────────────────────── */
         workspaceShell = new WorkspaceShell(tool -> {
+            workspaceShell.getCanvas().setTool(tool);
             if (tool == ToolRail.Tool.SELECT) statusBarLabel.setText("Tool: Select — " + detectEpInfo());
             else statusBarLabel.setText("Tool: " + tool + " — " + detectEpInfo());
         });

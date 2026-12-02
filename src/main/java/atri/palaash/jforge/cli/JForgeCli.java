@@ -4,8 +4,12 @@ import atri.palaash.jforge.api.GenerationRequest;
 import atri.palaash.jforge.api.GenerationResult;
 import atri.palaash.jforge.api.ImageInput;
 import atri.palaash.jforge.api.JForge;
+import atri.palaash.jforge.comfy.ComfyWorkflow;
 import atri.palaash.jforge.hardware.HardwareMatrix;
 import atri.palaash.jforge.perf.BenchmarkHarness;
+import atri.palaash.jforge.plugin.JForgePlugin;
+import atri.palaash.jforge.plugin.PluginContext;
+import atri.palaash.jforge.plugin.PluginManager;
 import atri.palaash.jforge.perf.BenchmarkResult;
 import atri.palaash.jforge.server.JForgeServer;
 import atri.palaash.jforge.video.VideoEncoder;
@@ -19,6 +23,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
+import java.util.logging.Logger;
 
 /**
  * Headless command-line interface that reuses the same engine as the
@@ -68,11 +73,17 @@ public final class JForgeCli {
                 case "workflow" -> {
                     return workflow(Arrays.copyOfRange(args, 1, args.length));
                 }
+                case "comfy" -> {
+                    return comfy(Arrays.copyOfRange(args, 1, args.length));
+                }
                 case "serve" -> {
                     return serve(forge, Arrays.copyOfRange(args, 1, args.length));
                 }
                 case "hardware" -> {
                     return hardware();
+                }
+                case "plugin" -> {
+                    return plugin(Arrays.copyOfRange(args, 1, args.length));
                 }
                 default -> {
                     System.out.println("Unknown command: " + command);
@@ -258,6 +269,59 @@ public final class JForgeCli {
         }
     }
 
+    private int plugin(String[] args) {
+        if (args.length < 1 || !"list".equals(args[0])) {
+            System.out.println("Usage: jforge plugin list");
+            return 1;
+        }
+        PluginManager manager = new PluginManager(new PluginContext(
+                Path.of(System.getProperty("user.home"), ".jforge"), Logger.getLogger("jforge.plugin")));
+        int loaded = manager.loadAvailable();
+        System.out.println("Loaded plugins: " + loaded);
+        for (JForgePlugin plugin : manager.all()) {
+            System.out.println(plugin.descriptor().id() + "	" + plugin.descriptor().version()
+                    + "	api " + plugin.descriptor().apiVersion()
+                    + "	" + plugin.descriptor().capabilities());
+        }
+        return 0;
+    }
+
+    private int comfy(String[] args) {
+        if (args.length < 2) {
+            System.out.println("Usage: jforge comfy import --file <comfy.json> --out <workflow.json>");
+            System.out.println("       jforge comfy export --file <workflow.json> --out <comfy.json>");
+            return 1;
+        }
+        String action = args[0];
+        String file = value(args, "file", null);
+        String out = value(args, "out", null);
+        if (file == null || out == null) {
+            System.out.println("Usage: jforge comfy " + action + " --file <in.json> --out <out.json>");
+            return 1;
+        }
+        try {
+            String json = Files.readString(Path.of(file));
+            if ("import".equals(action)) {
+                ComfyWorkflow.ImportResult result = ComfyWorkflow.importFromJson(json);
+                result.graph.saveTo(Path.of(out));
+                System.out.println("[jforge] Imported " + result.graph.nodes().size() + " nodes to " + out);
+                result.warnings.forEach(w -> System.out.println("  warning: " + w));
+                return 0;
+            }
+            if ("export".equals(action)) {
+                WorkflowGraph graph = WorkflowGraph.loadFrom(Path.of(file));
+                Files.writeString(Path.of(out), ComfyWorkflow.exportToJson(graph));
+                System.out.println("[jforge] Exported " + graph.nodes().size() + " nodes to " + out);
+                return 0;
+            }
+            System.out.println("Unknown comfy action: " + action);
+            return 1;
+        } catch (Exception e) {
+            System.out.println("[jforge] Comfy conversion failed: " + e.getMessage());
+            return 1;
+        }
+    }
+
     private int hardware() {
         System.out.println("GPU\tBACKEND\tSTATUS\tNOTES");
         for (HardwareMatrix.Entry entry : HardwareMatrix.all()) {
@@ -317,8 +381,10 @@ public final class JForgeCli {
         System.out.println("  jforge video --timeline <scene.json> --out <video.mp4> [--width N] [--height N] [--fps N]");
         System.out.println("  jforge benchmark --model <id> [--steps N] [--runs N] [--width N] [--height N]");
         System.out.println("  jforge workflow validate --file <workflow.json>");
+        System.out.println("  jforge comfy import|export --file <in.json> --out <out.json>");
         System.out.println("  jforge serve [--port N]");
         System.out.println("  jforge hardware");
+        System.out.println("  jforge plugin list");
         System.out.println();
         System.out.println("Options:");
         System.out.println("  --steps N   denoising steps (default 20)");

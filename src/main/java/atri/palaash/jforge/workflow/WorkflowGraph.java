@@ -52,7 +52,8 @@ public final class WorkflowGraph {
     }
 
     public void saveTo(Path file) throws IOException {
-        Files.createDirectories(file.getParent());
+        Path parent = file.toAbsolutePath().getParent();
+        if (parent != null) Files.createDirectories(parent);
         MAPPER.writeValue(file.toFile(), this);
     }
 

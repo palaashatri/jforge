@@ -2,6 +2,7 @@ package atri.palaash.jforge.ui.workspace;
 
 import atri.palaash.jforge.canvas.CanvasDocument;
 import atri.palaash.jforge.canvas.ImageLayer;
+import atri.palaash.jforge.canvas.MaskLayer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -70,6 +71,29 @@ class CanvasPanelTest {
         Files.writeString(bogus, "nope");
         CanvasPanel panel = new CanvasPanel();
         assertThrows(java.io.IOException.class, () -> panel.addImageLayer(bogus));
+    }
+
+    @Test void paintsAndPersistsMaskLayer() throws Exception {
+        CanvasPanel panel = new CanvasPanel(new CanvasDocument(80, 60));
+        panel.setTool(ToolRail.Tool.BRUSH);
+
+        MaskLayer mask = panel.ensureMaskLayer();
+        assertEquals(1, panel.getDocument().layerCount());
+        assertEquals(mask.id(), panel.getSelectedLayerId());
+
+        panel.paintMaskAt(20, 20, 6);
+        panel.finishMaskStroke();
+
+        MaskLayer saved = (MaskLayer) panel.getDocument().findById(mask.id()).orElseThrow();
+        assertFalse(saved.maskPath().isBlank());
+        Path file = Path.of(saved.maskPath());
+        assertTrue(Files.isRegularFile(file));
+        BufferedImage pixels = ImageIO.read(file.toFile());
+        assertEquals(80, pixels.getWidth());
+        assertEquals(60, pixels.getHeight());
+        assertTrue((pixels.getRGB(20, 20) >>> 24) > 0, "painted pixel should be opaque");
+        assertEquals(0, pixels.getRGB(0, 0) >>> 24, "unpainted corner should stay transparent");
+        Files.deleteIfExists(file);
     }
 
     private static Path makePng(Path file, int w, int h) throws Exception {

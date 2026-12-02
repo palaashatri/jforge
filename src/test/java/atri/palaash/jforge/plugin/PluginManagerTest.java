@@ -33,4 +33,12 @@ class PluginManagerTest {
         mgr.load(bad);
         assertEquals(0, mgr.size());
     }
+
+    @Test void discoversServiceLoaderPlugins(@TempDir Path tmp) {
+        PluginManager mgr = new PluginManager(new PluginContext(tmp, Logger.getLogger("test")));
+        int loaded = mgr.loadAvailable(PluginManagerTest.class.getClassLoader());
+        assertEquals(1, loaded);
+        assertEquals(1, mgr.size());
+        assertEquals("test.plugin", mgr.all().get(0).descriptor().id());
+    }
 }

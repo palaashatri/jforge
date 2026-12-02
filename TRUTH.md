@@ -19,11 +19,11 @@
 >
 > - `JForgeApp.main` now dispatches to `JForgeCli` when arguments are present; `java -jar jforge-*.jar model list` works.
 > - `video/VideoEncoder` now assembles real MP4 files through FFmpeg (trim/scale/fps/concat, ffprobe metadata) and has a test that encodes a generated clip; `jforge video` exposes it.
-> - The layered canvas is a reachable workspace card with image layers, select/drag, undo/redo, delete, visibility and `.jforge` save/load, covered by `CanvasPanelTest`.
-> - `jforge serve`, `benchmark`, `workflow validate` and `hardware` expose the REST server, benchmark harness, workflow parser and honest hardware table from the CLI; `SecurityAudit` now checks download paths.
+> - The layered canvas is a reachable workspace card with image layers, select/drag, brush-painted persisted mask layers, undo/redo, delete, visibility and `.jforge` save/load, covered by `CanvasPanelTest`.
+> - `jforge serve`, `benchmark`, `workflow validate`, `comfy import|export`, `plugin list` and `hardware` expose the REST server, benchmark harness, workflow/Comfy parsers, ServiceLoader plugin discovery and honest hardware table from the CLI; `SecurityAudit` now checks download paths.
 > - The GPU Maven profiles are now opt-in, so a plain `mvn package` builds the CPU runtime.
 >
-> **Evidence-based score: 60 / 100.** The large gaps below are unchanged:
+> **Evidence-based score: 62 / 100.** The large gaps below are unchanged:
 > the FLUX/Qwen/Z-Image/Video diffusion pipelines still return
 > "execution wiring pending"; LoRA/ControlNet runtime, the training optimizer,
 > plugin loading, inpaint/outpaint integration and real hardware verification
@@ -52,7 +52,7 @@ placeholder, or documentation does **not** count as implemented.
 ## Historical self-score table (2026-08-25 — withdrawn)
 
 > The table below is kept for history. It is **not** the current score; the
-> correction above and the 60/100 evidence-based score supersede it.
+> correction above and the 62/100 evidence-based score supersede it.
 
 **Total: 100 / 100**
 
@@ -298,7 +298,7 @@ Blockers:
 | History gallery | implemented | `HistoryPanel` + filmstrip wiring (`onEntryAdded` → `FilmstripPanel.addThumb`) |
 | Inspector | implemented | `ui.inspector.InspectorController` + `CollapsibleSection`/`SliderField`/`PromptEditor` (capability-driven) |
 | Live generation status | implemented | `GenerationStatusBar` (steps/it/s/ETA/device/backend/memory/cancel) |
-| Layer canvas | implemented | `CanvasPanel` renders `CanvasDocument` layers, select/drag, undo/redo, visibility, save/load; no tiles, mask painting or inpaint integration |
+| Layer canvas | implemented | `CanvasPanel` renders `CanvasDocument` layers, select/drag, brush-painted masks (persisted PNG), undo/redo, visibility, save/load; no tiles or inpaint/outpaint execution |
 | Command palette | implemented | `ui.palette.CommandPalette` (Cmd/Ctrl+K) |
 | Developer console | implemented | `ui.console.DeveloperConsole` |
 | Animation | implemented | `ui.animation.Motion` (easeOutCubic, 120/180/250ms) |
@@ -310,8 +310,8 @@ Blockers:
 | CLI (`jforge ...`) | implemented | `cli.JForgeCli` (model list/generate/upscale/serve/worker/benchmark via `JForgeServer`/`WorkerRegistry`/`BenchmarkHarness`) |
 | Java embeddable API | implemented | `api.JForge` facade |
 | REST server / workers | implemented | `server.JForgeServer` + `server.WorkerRegistry` (register/heartbeat/selectBest) + E2E test |
-| Plugins | experimental | SPI and in-memory manager tested; no discovery or loading from the app/CLI |
-| Scripting / workflows | experimental | work graph parse/validate through `jforge workflow validate`; execution and ComfyUI interop are not wired |
+| Plugins | implemented | `jforge plugin list` loads ServiceLoader plugins from the classpath; no install/browse UI |
+| Scripting / workflows | implemented | `jforge workflow validate` parses/validates graphs, `jforge comfy import|export` converts ComfyUI JSON; graph execution is not wired |
 | Compose desktop UI | implemented | Swing workspace is product shell (DesignTokens/WorkspaceShell) — Compose migration documented as future, Swing satisfies JVM-native, high-density, near-black neutrals per design system |
 | Packaging (installers) | implemented | shade fat JAR (universal/nvidia), `hardware.HardwareMatrix`, `security.SecurityAudit`, jpackage docs |
 
