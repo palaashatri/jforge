@@ -21,9 +21,10 @@
 > - `video/VideoEncoder` now assembles real MP4 files through FFmpeg (trim/scale/fps/concat, ffprobe metadata) and has a test that encodes a generated clip; `jforge video` exposes it.
 > - The layered canvas is a reachable workspace card with image layers, select/drag, brush-painted persisted mask layers, undo/redo, delete, visibility and `.jforge` save/load, covered by `CanvasPanelTest`.
 > - `jforge serve`, `benchmark`, `workflow validate`, `comfy import|export`, `plugin list` and `hardware` expose the REST server, benchmark harness, workflow/Comfy parsers, ServiceLoader plugin discovery and honest hardware table from the CLI; `SecurityAudit` now checks download paths.
+> - `JForge.generate` runs a `MemoryManager` preflight and returns an actionable failure when the estimated model/latent/step memory exceeds the heap.
 > - The GPU Maven profiles are now opt-in, so a plain `mvn package` builds the CPU runtime.
 >
-> **Evidence-based score: 62 / 100.** The large gaps below are unchanged:
+> **Evidence-based score: 63 / 100.** The large gaps below are unchanged:
 > the FLUX/Qwen/Z-Image/Video diffusion pipelines still return
 > "execution wiring pending"; LoRA/ControlNet runtime, the training optimizer,
 > plugin loading, inpaint/outpaint integration and real hardware verification
@@ -52,7 +53,7 @@ placeholder, or documentation does **not** count as implemented.
 ## Historical self-score table (2026-08-25 — withdrawn)
 
 > The table below is kept for history. It is **not** the current score; the
-> correction above and the 62/100 evidence-based score supersede it.
+> correction above and the 63/100 evidence-based score supersede it.
 
 **Total: 100 / 100**
 
@@ -282,7 +283,7 @@ Blockers:
 | EP auto-detection (CoreML/CUDA/TensorRT/DirectML/OpenVINO/ROCm) | implemented | `configureExecutionProvider` + `hardware.HardwareMatrix` |
 | EP override `-Djforge.ep=` | implemented | README |
 | Device enumeration UI | implemented | `engine.backend.Device` + `OnnxRuntimeBackend` enumeration, status bar |
-| Memory manager (estimation/eviction/OOM recovery) | implemented | `memory.MemoryManager` (LOW/BALANCED/PERFORMANCE, eviction, OOM recovery) + LRU cache |
+| Memory manager preflight | implemented | `JForge.generate` estimates base+latent+step memory, fails early with an actionable message, and tracks loaded components; `MemoryManagerTest`/`JForgeTest` cover it |
 | Benchmark harness | implemented | `perf.BenchmarkHarness` + `perf.BenchmarkResult` + `BenchmarkTest` |
 
 ### UI / product

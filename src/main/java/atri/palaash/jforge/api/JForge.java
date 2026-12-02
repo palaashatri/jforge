@@ -8,6 +8,8 @@ import atri.palaash.jforge.engine.legacy.LegacyInferencePipeline;
 import atri.palaash.jforge.engine.legacy.OnnxRuntimeBackend;
 import atri.palaash.jforge.inference.GenericOnnxService;
 import atri.palaash.jforge.inference.InferenceService;
+import atri.palaash.jforge.memory.MemoryEstimate;
+import atri.palaash.jforge.memory.MemoryManager;
 import atri.palaash.jforge.model.ModelDescriptor;
 import atri.palaash.jforge.model.ModelRegistry;
 import atri.palaash.jforge.storage.ModelStorage;
@@ -43,12 +45,14 @@ public final class JForge implements AutoCloseable {
     private final ModelRegistry registry;
     private final ExecutorService executor;
     private final LegacyInferencePipeline pipeline;
+    private final MemoryManager memoryManager;
 
     private JForge(ModelRegistry registry, ExecutorService executor,
-                   LegacyInferencePipeline pipeline) {
+                   LegacyInferencePipeline pipeline, MemoryManager memoryManager) {
         this.registry = registry;
         this.executor = executor;
         this.pipeline = pipeline;
+        this.memoryManager = memoryManager;
     }
 
     /**
@@ -81,7 +85,8 @@ public final class JForge implements AutoCloseable {
                         .filter(d -> d.id().equals(bundle.id()))
                         .findFirst()
                         .orElse(null));
-        return new JForge(registry, executor, pipeline);
+        return new JForge(registry, executor, pipeline,
+                new MemoryManager(Runtime.getRuntime().maxMemory()));
     }
 
     /**
@@ -101,6 +106,11 @@ public final class JForge implements AutoCloseable {
      */
     public LegacyInferencePipeline pipeline() {
         return pipeline;
+    }
+
+    /** Memory preflight/accounting for this engine. */
+    public MemoryManager memoryManager() {
+        return memoryManager;
     }
 
     /**
@@ -133,6 +143,19 @@ public final class JForge implements AutoCloseable {
                     + request.modelId() + "'. Run 'jforge model list' to see registered models.");
         }
         ModelBundle bundle = bundleFor(descriptor, request);
+        long baseBytes = descriptor.fileSizeBytes() > 0
+                ? descriptor.fileSizeBytes()
+                : MemoryManager.parseMemory(bundle.minimumMemory());
+        MemoryEstimate estimate = memoryManager.estimate(baseBytes, request);
+        if (!memoryManager.canFit(estimate)) {
+            return GenerationResult.fail(request.modelId(), String.format(
+                    "Estimated %d MB needed but only %d MB available (%s). " +
+                    "Lower width/height/steps, reduce batch size, or use a smaller model.",
+                    estimate.estimatedBytes() / (1024 * 1024),
+                    Runtime.getRuntime().maxMemory() / (1024 * 1024),
+                    estimate.breakdown()));
+        }
+        memoryManager.trackLoaded(descriptor.id(), baseBytes);
         try (var loaded = pipeline.load(bundle, new OnnxRuntimeBackend(), LoadOptions.DEFAULT)) {
             return pipeline.generate(loaded, request, progress, cancellation);
         } catch (Exception e) {

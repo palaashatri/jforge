@@ -12,10 +12,10 @@ What is real and wired into the app:
 - CI runs `mvn test` on Linux and Windows (139 `@Test` methods) and builds the universal and NVIDIA jars.
 
 What exists only as unwired scaffolding — **no code outside its own package uses it**:
-- `lora/`, `control/` (ControlNet), `memory/`, `training/`, `script/`.
+- `lora/`, `control/` (ControlNet), `training/`, `script/`.
 - `FluxPipeline`, `QwenImagePipeline`, `ZImagePipeline` and `VideoDiffusionPipeline` load a bundle and then return "execution wiring pending".
 - `hardware/HardwareMatrix` labels every GPU `unverified` (no hardware run exists); `jforge hardware` prints that evidence table.
-- `TRUTH.md` reports 62/100; the old 100/100 table is historical (see the correction at the top of `TRUTH.md`).
+- `TRUTH.md` reports 63/100; the old 100/100 table is historical (see the correction at the top of `TRUTH.md`).
 
 Reachable now:
 - `java -jar jforge-*.jar <args>` dispatches to `JForgeCli`; no arguments still opens the GUI.
@@ -23,6 +23,7 @@ Reachable now:
 - `VideoEncoder` assembles/trims/scales and concatenates clips through FFmpeg; `jforge video` writes a real MP4.
 - `jforge serve`, `benchmark`, `workflow validate`, `comfy import|export`, `plugin list` and `hardware` expose the server, benchmark harness, workflow/Comfy parsers, ServiceLoader plugins and hardware ledger from the CLI.
 - GPU Maven profiles are opt-in (`-Pgpu-windows` / `-Pgpu-linux`).
+- `JForge.generate` runs a `MemoryManager` preflight and fails early when the estimated model + latent + step memory exceeds the heap.
 
 ## Commands
 

@@ -165,7 +165,7 @@ mvn clean compile exec:java
 mvn -B test -Dort.artifactId=onnxruntime
 ```
 
-The suite (150 tests) covers the typed request API, scheduler math —
+The suite (151 tests) covers the typed request API, scheduler math —
 including hand-computed golden values for every schedule and step
 formula — CLIP/T5 tokenizers against real fixtures, the legacy engine
 bridge, CLI argument parsing, canvas editing, video encoding, and manifest
