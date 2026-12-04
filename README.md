@@ -7,8 +7,10 @@ macOS, and Linux. Runs Stable Diffusion family models and Real-ESRGAN
 upscaling through ONNX Runtime with automatic GPU execution-provider
 selection (CoreML, CUDA, TensorRT, DirectML, OpenVINO, ROCm).
 
-> Status: **engine milestones M0–M2 done; later milestones are scaffolding only.** See
-> [TRUTH.md](TRUTH.md) (read the correction at the top first),
+> Status: **the engine, workspace shell, layer canvas, FFmpeg video assembly
+> and the headless CLI work; the ledger stands at 34/100.** No model has been
+> run in a recorded test or run, and no GPU provider has been exercised. See
+> [TRUTH.md](TRUTH.md) (score table and blockers first),
 > [docs/PRODUCT_GOAL.txt](docs/PRODUCT_GOAL.txt) for the end-state product brief, and
 > [AGENTS.md](AGENTS.md) for contributor instructions. This README
 > describes what actually works today.
@@ -51,6 +53,10 @@ Intelligent execution provider selection — JForge probes available EPs at runt
 
 Override with `-Djforge.ep=cuda` (or any EP key) to force a specific provider.
 
+> No GPU execution provider has been exercised in a recorded run, and no test
+> loads a model. `java -jar jforge-universal.jar hardware` prints the evidence
+> table; today every entry is `unverified`.
+
 ### UI
 - Native look-and-feel: system-native on macOS, FlatLaf with dark/light detection on Windows/Linux
 - Async generation using virtual threads (UI never blocks during inference)
@@ -62,15 +68,29 @@ The same engine runs without any UI:
 
 ```bash
 # list registered models
-# (use -cp + the CLI class: `java -jar` always opens the desktop app)
-java -cp jforge-universal.jar atri.palaash.jforge.cli.JForgeCli model list
+java -jar jforge-universal.jar model list
 
 # generate (same flags as the desktop form)
-java -cp jforge-universal.jar atri.palaash.jforge.cli.JForgeCli generate --model sd_v15_onnx --prompt "a cat" --steps 20 --seed 42 --width 512 --height 512
+java -jar jforge-universal.jar generate --model sd_v15_onnx --prompt "a cat" --steps 20 --seed 42 --width 512 --height 512
 
 # upscale an image
-java -cp jforge-universal.jar atri.palaash.jforge.cli.JForgeCli upscale --model realesrgan --image photo.png
+java -jar jforge-universal.jar upscale --model realesrgan --image photo.png
+
+# assemble a video timeline (needs ffmpeg on PATH or JFORGE_FFMPEG)
+java -jar jforge-universal.jar video --timeline scene.json --out clip.mp4 --width 512 --height 512 --fps 30
+
+# benchmark a model
+java -jar jforge-universal.jar benchmark --model sd_v15_onnx --steps 20 --runs 3
+
+# validate a workflow graph / serve the REST API / show hardware evidence
+java -jar jforge-universal.jar workflow validate --file workflow.json
+java -jar jforge-universal.jar serve --port 8080
+java -jar jforge-universal.jar hardware
+java -jar jforge-universal.jar plugin list
+java -jar jforge-universal.jar comfy import --file comfy.json --out workflow.json
 ```
+
+Running the jar without arguments opens the desktop app.
 
 Java applications can embed the engine directly — no Swing/UI classes on
 this path:
@@ -88,23 +108,26 @@ try (JForge forge = JForge.create()) {
 ```
 
 ## Not yet built (honest list)
-The following are **planned** per [docs/PRODUCT_GOAL.txt](docs/PRODUCT_GOAL.txt). Some have
-scaffolding classes in the source tree, but none is wired into the app or CLI yet: infinite canvas / layers, img2img, inpainting/outpainting, LoRA,
-ControlNet, training, video, REST server/worker, plugins, workflow graph,
-Compose desktop UI, installers, benchmark harness. Do not report these
-as working.
+The following are **planned** per [docs/PRODUCT_GOAL.txt](docs/PRODUCT_GOAL.txt) or only
+partially wired. Do not report these as working end to end: img2img for diffusion
+models (only the upscaler reads an input image), inpainting/outpainting,
+LoRA/ControlNet runtime application, the training optimizer loop, diffusion video
+generation (FFmpeg timeline assembly works), workflow execution (validation and Comfy
+import/export work), remote workers, the Compose desktop UI, and signed installers.
+The canvas supports layers, select/move, brush-painted masks, undo/redo and
+save/load; tiles, resize/rotate and inpaint/outpaint execution are still missing.
 
 ## Roadmap
 
 In priority order — each item is something a user would notice:
 
-1. **Make the CLI reachable from the jar**: dispatch to `JForgeCli` in `JForgeApp.main` when arguments are given, so `java -jar jforge.jar generate …` works as documented.
-2. **Image-to-image and inpainting in the workspace**: the request API already accepts an input image; wire it to the canvas with a mask brush.
+1. **A recorded generation for every model family**, starting with SD Turbo, and a test that runs a small model. Until then text-to-image is wired but unverified.
+2. **Image-to-image and inpainting in the workspace**: the canvas already has a mask brush and the request API accepts an input image; wire both into the diffusion pipelines.
 3. **LoRA support end to end**: apply `LoRAStack` weights in the SD 1.5/SDXL pipelines, with a picker in the inspector.
 4. **FLUX.1 schnell** as the first modern model family, wired to the existing pipeline SPI with a golden-image test.
 5. **Generation queue with cancel and a history you can re-run** (manifest round-tripping already exists).
 6. **Installers**: `jpackage` builds for macOS, Windows and Linux so users don't need a JDK.
-7. **Delete or finish the remaining scaffolding** (`video/`, `training/`, `plugin/`, `comfy/`, `server/`) so the codebase only contains features that work.
+7. **Delete or finish the remaining scaffolding** (`lora/`, `control/`, `training/`, `script/`, `model/ingest`) so the codebase only contains features that work.
 
 ## Downloads
 
@@ -127,15 +150,14 @@ java -jar jforge-nvidia.jar
 Requires **Java 21+** and **Maven 3.8+**.
 
 ```bash
-# Universal build (CPU + CoreML). On Linux/Windows a plain `mvn package`
-# builds the GPU variant (OS-activated profile), so name the artifact explicitly:
+# Universal build (CPU + CoreML on macOS)
 mvn clean package -DskipTests -Dort.artifactId=onnxruntime
 
 # NVIDIA GPU build (CUDA + TensorRT)
-mvn clean package -DskipTests -Dort.artifactId=onnxruntime_gpu
-
-# Force CPU-only
-mvn clean package -DskipTests -Dort.artifactId=onnxruntime
+mvn clean package -DskipTests -Pgpu-windows   # Windows
+mvn clean package -DskipTests -Pgpu-linux     # Linux
+# or name the runtime directly:
+mvn clean package -DskipTests -Dort.artifactId=onnxruntime_gpu -Djar.classifier=-nvidia
 ```
 
 ### Run from source
@@ -151,10 +173,23 @@ mvn clean compile exec:java
 mvn -B test -Dort.artifactId=onnxruntime
 ```
 
-The suite (139 tests) covers the typed request API, scheduler math —
+The suite (162 tests) covers the typed request API, scheduler math —
 including hand-computed golden values for every schedule and step
 formula — CLIP/T5 tokenizers against real fixtures, the legacy engine
-bridge, CLI argument parsing, and manifest round-tripping.
+bridge, CLI argument parsing, canvas editing, video encoding with a real
+FFmpeg, workflow validation, and manifest round-tripping. No test loads a
+model.
+
+### Build an installer
+
+```bash
+mvn clean package -DskipTests -Dort.artifactId=onnxruntime
+python scripts/package-installer.py --jar target/jforge-1.0.0-SNAPSHOT.jar --version 1.0.0 --dest dist
+```
+
+This produces an app-image ZIP plus the host installer type (MSI/DMG/DEB)
+when `jpackage` is available. No installer build has been recorded yet, and
+installers are **unsigned**; signing secrets are not part of this repository.
 
 ## CI / CD
 

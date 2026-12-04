@@ -3,6 +3,7 @@ package atri.palaash.jforge.plugin;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.ServiceLoader;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -21,6 +22,22 @@ public final class PluginManager {
         } catch (Exception e) {
             LOG.log(Level.WARNING, "Failed to load plugin " + plugin.descriptor().id(), e);
         }
+    }
+
+    /**
+     * Load plugins registered through {@code META-INF/services} on the
+     * current classpath (or an explicitly supplied class loader).
+     *
+     * @return the number of plugins loaded by this call
+     */
+    public int loadAvailable() {
+        return loadAvailable(Thread.currentThread().getContextClassLoader());
+    }
+
+    public int loadAvailable(ClassLoader loader) {
+        int before = plugins.size();
+        ServiceLoader.load(JForgePlugin.class, loader).forEach(this::load);
+        return plugins.size() - before;
     }
 
     public void unload(String id) {

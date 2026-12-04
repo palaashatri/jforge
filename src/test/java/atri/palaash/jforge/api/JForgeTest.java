@@ -17,6 +17,7 @@ class JForgeTest {
     void createBuildsEngineWithoutUi(@TempDir Path modelRoot) throws Exception {
         try (JForge forge = JForge.create(modelRoot)) {
             assertNotNull(forge.pipeline());
+            assertNotNull(forge.memoryManager());
             assertTrue(forge.registry().allModels().size() >= 3,
                     "built-in registry should contain the default models");
         }
@@ -58,6 +59,19 @@ class JForgeTest {
             assertEquals("realesrgan", upBundle.family());
             // no invented architecture: unknown until real ingestion exists
             assertEquals("", upBundle.architecture());
+        }
+    }
+
+    @Test
+    void memoryEstimateScalesWithRequest(@TempDir Path modelRoot) throws Exception {
+        try (JForge forge = JForge.create(modelRoot)) {
+            GenerationRequest small = GenerationRequest.builder().model("sd_v15_onnx")
+                    .width(256).height(256).steps(5).batchSize(1).build();
+            GenerationRequest large = GenerationRequest.builder().model("sd_v15_onnx")
+                    .width(1024).height(1024).steps(40).batchSize(2).build();
+            long base = 512L * 1024 * 1024;
+            assertTrue(forge.memoryManager().estimate(base, large).estimatedBytes()
+                            > forge.memoryManager().estimate(base, small).estimatedBytes());
         }
     }
 

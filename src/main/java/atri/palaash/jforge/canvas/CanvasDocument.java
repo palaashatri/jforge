@@ -57,6 +57,17 @@ public final class CanvasDocument {
         return true;
     }
 
+    /** Replace a layer in place while keeping undo/redo history. */
+    public boolean replaceLayer(Layer layer) {
+        if (layer == null) return false;
+        int idx = indexOf(layer.id());
+        if (idx < 0) return false;
+        pushUndo();
+        layers.set(idx, layer);
+        redoStack.clear();
+        return true;
+    }
+
     public boolean moveLayer(String id, int nx, int ny) {
         int idx = indexOf(id);
         if (idx < 0) return false;
@@ -113,7 +124,8 @@ public final class CanvasDocument {
 
     public void saveTo(Path file) throws IOException {
         Persisted persist = new Persisted(version, width, height, layers);
-        Files.createDirectories(file.getParent());
+        Path parent = file.toAbsolutePath().getParent();
+        if (parent != null) Files.createDirectories(parent);
         MAPPER.writeValue(file.toFile(), persist);
     }
 

@@ -2,6 +2,7 @@ package atri.palaash.jforge.storage;
 
 import atri.palaash.jforge.model.ModelDescriptor;
 import atri.palaash.jforge.model.TaskType;
+import atri.palaash.jforge.security.SecurityAudit;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -193,6 +194,10 @@ public class ModelDownloader {
             String companionUrl = "https://huggingface.co/" + hfPath.repoId()
                     + "/resolve/" + hfPath.revision() + "/" + filePath;
             Path companionTarget = targetDirectory.resolve(fileName);
+            if (!SecurityAudit.isSafePath(targetDirectory, companionTarget)) {
+                System.out.println("[JForge] Skipping unsafe companion path: " + filePath);
+                continue;
+            }
             downloadUrlToPath(companionUrl, companionTarget, progressConsumer);
             writtenFiles.add(companionTarget);
         }
@@ -286,6 +291,9 @@ public class ModelDownloader {
         String revision = hfPath.revision();
         for (String relative : files) {
             Path target = storage.root().resolve(localDir).resolve(relative);
+            if (!SecurityAudit.isSafePath(storage.root(), target)) {
+                throw new IOException("Refusing unsafe bundle path: " + relative);
+            }
             Files.createDirectories(target.getParent());
             // Skip files that already exist on disk (resume optimization)
             if (Files.exists(target) && Files.size(target) > 0) { continue; }
