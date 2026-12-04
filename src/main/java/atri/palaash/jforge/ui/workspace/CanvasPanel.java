@@ -40,7 +40,13 @@ public class CanvasPanel extends JPanel {
     private ToolRail.Tool tool = ToolRail.Tool.SELECT;
     private BufferedImage maskImage;
     private String maskLayerId;
+    /** Where painted masks are stored; tests point this at a temporary directory. */
+    private Path maskDirectory = Path.of(System.getProperty("user.home"), ".jforge", "canvas-masks");
     private final Map<String, Image> imageCache = new HashMap<>();
+
+    public void setMaskDirectory(Path directory) {
+        maskDirectory = directory;
+    }
 
     public CanvasPanel() {
         this(new CanvasDocument(1024, 1024));
@@ -196,7 +202,7 @@ public class CanvasPanel extends JPanel {
     public void finishMaskStroke() {
         if (maskImage == null || maskLayerId == null) return;
         try {
-            Path dir = Path.of(System.getProperty("user.home"), ".jforge", "canvas-masks");
+            Path dir = maskDirectory;
             java.nio.file.Files.createDirectories(dir);
             Path file = dir.resolve(maskLayerId + ".png");
             ImageIO.write(maskImage, "png", file.toFile());

@@ -24,6 +24,9 @@ import java.util.concurrent.TimeUnit;
 public final class VideoEncoder {
 
     private static final long FFMPEG_TIMEOUT_SECONDS = 300;
+    private static final long FFPROBE_TIMEOUT_SECONDS = 30;
+    /** Most of a tool's output that is kept; the rest of a runaway log is dropped. */
+    private static final int MAX_OUTPUT_CHARS = 64_000;
 
     public record EncodeRequest(
             Path outputPath,
@@ -34,6 +37,13 @@ public final class VideoEncoder {
             int bitrateKbps) {
     }
 
+    /** Exit code and merged output of a finished tool run. */
+    record CommandResult(int exitCode, String output) {
+        boolean ok() {
+            return exitCode == 0;
+        }
+    }
+
     private VideoEncoder() {
     }
 
@@ -42,7 +52,16 @@ public final class VideoEncoder {
         return ffmpegBinary() != null;
     }
 
+    /** True when ffprobe is available, so {@link #probe} can report media metadata. */
+    public static boolean probeAvailable() {
+        return ffprobeBinary() != null;
+    }
+
     public static void encode(VideoTimeline timeline, EncodeRequest req) throws IOException {
+        encode(timeline, req, FFMPEG_TIMEOUT_SECONDS);
+    }
+
+    static void encode(VideoTimeline timeline, EncodeRequest req, long timeoutSeconds) throws IOException {
         if (timeline == null || req == null) {
             throw new IllegalArgumentException("timeline and request are required");
         }
@@ -51,6 +70,11 @@ public final class VideoEncoder {
         }
         if (req.width() <= 0 || req.height() <= 0 || req.fps() <= 0) {
             throw new IllegalArgumentException("width, height and fps must be positive");
+        }
+        if (req.width() % 2 != 0 || req.height() % 2 != 0) {
+            // libx264 and the other encoders below refuse odd sizes for yuv420p.
+            throw new IllegalArgumentException("width and height must be even for "
+                    + req.width() + "x" + req.height() + " output");
         }
         String ffmpeg = ffmpegBinary();
         if (ffmpeg == null) {
@@ -89,6 +113,8 @@ public final class VideoEncoder {
                     .append("[v").append(i).append(']');
         }
         if (clips.size() > 1) {
+            // A new filterchain: it has to be separated from the per-clip chains.
+            filter.append(';');
             for (int i = 0; i < clips.size(); i++) {
                 filter.append("[v").append(i).append(']');
             }
@@ -120,25 +146,9 @@ public final class VideoEncoder {
         command.add("+faststart");
         command.add(output.toString());
 
-        Process process = new ProcessBuilder(command)
-                .redirectErrorStream(true)
-                .start();
-        String log;
-        try (InputStream in = process.getInputStream()) {
-            log = new String(in.readAllBytes(), StandardCharsets.UTF_8);
-        }
-        try {
-            if (!process.waitFor(FFMPEG_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
-                process.destroyForcibly();
-                throw new IOException("FFmpeg timed out after " + FFMPEG_TIMEOUT_SECONDS + "s");
-            }
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            process.destroyForcibly();
-            throw new IOException("FFmpeg was interrupted", e);
-        }
-        if (process.exitValue() != 0) {
-            throw new IOException("FFmpeg failed (" + process.exitValue() + "): " + log.strip());
+        CommandResult result = runCommand(command, timeoutSeconds, "FFmpeg");
+        if (!result.ok()) {
+            throw new IOException("FFmpeg failed (" + result.exitCode() + "): " + result.output());
         }
         if (!Files.isRegularFile(output) || Files.size(output) == 0) {
             throw new IOException("FFmpeg reported success but produced no output: " + output);
@@ -146,10 +156,79 @@ public final class VideoEncoder {
     }
 
     /**
+     * Runs a tool to completion and collects its merged output, giving up after
+     * {@code timeoutSeconds}. The output is drained while the process runs:
+     * reading it to EOF first would wait forever on a tool that stalls with its
+     * output pipe open, and the timeout would never be reached.
+     */
+    static CommandResult runCommand(List<String> command, long timeoutSeconds, String tool) throws IOException {
+        Process process = new ProcessBuilder(command)
+                .redirectErrorStream(true)
+                .start();
+        StringBuilder captured = new StringBuilder();
+        Thread reader = Thread.ofPlatform().daemon().name("jforge-tool-output").start(
+                () -> drain(process.getInputStream(), captured));
+        boolean finished;
+        try {
+            finished = process.waitFor(timeoutSeconds, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            stop(process, reader);
+            throw new IOException(tool + " was interrupted", e);
+        }
+        if (!finished) {
+            stop(process, reader);
+            throw new IOException(tool + " timed out after " + timeoutSeconds + "s");
+        }
+        await(reader);
+        return new CommandResult(process.exitValue(), captured.toString().strip());
+    }
+
+    private static void stop(Process process, Thread reader) {
+        // The whole tree: a wrapper script's children would outlive it and keep
+        // the output pipe open.
+        process.descendants().forEach(ProcessHandle::destroyForcibly);
+        process.destroyForcibly();
+        try {
+            process.waitFor(5, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        reader.interrupt();
+    }
+
+    private static void await(Thread reader) {
+        try {
+            reader.join(TimeUnit.SECONDS.toMillis(5));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    private static void drain(InputStream in, StringBuilder sink) {
+        byte[] buffer = new byte[8192];
+        try (in) {
+            int read;
+            while ((read = in.read(buffer)) != -1) {
+                if (sink.length() < MAX_OUTPUT_CHARS) {
+                    sink.append(new String(buffer, 0, read, StandardCharsets.UTF_8));
+                }
+            }
+        } catch (IOException ignored) {
+            // The process was torn down; what was captured so far is enough.
+        }
+    }
+
+    /**
      * Read basic facts about a media file. Uses ffprobe when available and
-     * always reports the on-disk size.
+     * always reports the on-disk size; without ffprobe the metadata keys are
+     * simply absent.
      */
     public static Map<String, Object> probe(Path file) throws IOException {
+        return probe(file, FFPROBE_TIMEOUT_SECONDS);
+    }
+
+    static Map<String, Object> probe(Path file, long timeoutSeconds) throws IOException {
         if (file == null || !Files.exists(file)) {
             throw new IOException("Not found: " + file);
         }
@@ -161,22 +240,12 @@ public final class VideoEncoder {
         if (ffprobe == null) {
             return result;
         }
-        Process process = new ProcessBuilder(
-                ffprobe, "-v", "error",
-                "-show_entries", "format=duration:stream=codec_name,width,height",
-                "-of", "default=noprint_wrappers=1",
-                file.toAbsolutePath().toString())
-                .redirectErrorStream(true)
-                .start();
-        String output;
-        try (InputStream in = process.getInputStream()) {
-            output = new String(in.readAllBytes(), StandardCharsets.UTF_8);
-        }
-        try {
-            process.waitFor(30, TimeUnit.SECONDS);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        }
+        String output = runCommand(List.of(
+                        ffprobe, "-v", "error",
+                        "-show_entries", "format=duration:stream=codec_name,width,height",
+                        "-of", "default=noprint_wrappers=1",
+                        file.toAbsolutePath().toString()),
+                timeoutSeconds, "ffprobe").output();
         for (String line : output.split("\\R")) {
             int eq = line.indexOf('=');
             if (eq <= 0) {
@@ -217,7 +286,8 @@ public final class VideoEncoder {
         return String.format(Locale.ROOT, "%.3f", Math.max(0, value));
     }
 
-    private static String ffmpegBinary() {
+    /** The FFmpeg executable to use: {@code JFORGE_FFMPEG} when it names a file, else the one on {@code PATH}. */
+    static String ffmpegBinary() {
         return binary("JFORGE_FFMPEG", "ffmpeg");
     }
 

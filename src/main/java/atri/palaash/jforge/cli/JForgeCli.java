@@ -260,6 +260,12 @@ public final class JForgeCli {
         }
         try {
             WorkflowGraph graph = WorkflowGraph.loadFrom(Path.of(file));
+            List<String> problems = graph.validate();
+            if (!problems.isEmpty()) {
+                System.out.println("[jforge] Invalid workflow (" + graph.name() + " v" + graph.version() + "):");
+                problems.forEach(problem -> System.out.println("  - " + problem));
+                return 1;
+            }
             System.out.println("[jforge] Workflow OK: " + graph.name() + " v" + graph.version()
                     + ", " + graph.nodes().size() + " nodes, " + graph.edges().size() + " edges");
             return 0;

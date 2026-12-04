@@ -73,9 +73,10 @@ class CanvasPanelTest {
         assertThrows(java.io.IOException.class, () -> panel.addImageLayer(bogus));
     }
 
-    @Test void paintsAndPersistsMaskLayer() throws Exception {
+    @Test void paintsAndPersistsMaskLayer(@TempDir Path tmp) throws Exception {
         CanvasPanel panel = new CanvasPanel(new CanvasDocument(80, 60));
         panel.setTool(ToolRail.Tool.BRUSH);
+        panel.setMaskDirectory(tmp.resolve("masks"));          // keep the mask out of the real home
 
         MaskLayer mask = panel.ensureMaskLayer();
         assertEquals(1, panel.getDocument().layerCount());
@@ -87,6 +88,7 @@ class CanvasPanelTest {
         MaskLayer saved = (MaskLayer) panel.getDocument().findById(mask.id()).orElseThrow();
         assertFalse(saved.maskPath().isBlank());
         Path file = Path.of(saved.maskPath());
+        assertEquals(tmp.resolve("masks"), file.getParent(), "the mask goes to the configured directory");
         assertTrue(Files.isRegularFile(file));
         BufferedImage pixels = ImageIO.read(file.toFile());
         assertEquals(80, pixels.getWidth());
