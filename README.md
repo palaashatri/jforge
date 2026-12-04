@@ -7,8 +7,10 @@ macOS, and Linux. Runs Stable Diffusion family models and Real-ESRGAN
 upscaling through ONNX Runtime with automatic GPU execution-provider
 selection (CoreML, CUDA, TensorRT, DirectML, OpenVINO, ROCm).
 
-> Status: **engine milestones M0–M2 done; later milestones are scaffolding only.** See
-> [TRUTH.md](TRUTH.md) (read the correction at the top first),
+> Status: **the engine, workspace shell, layer canvas, FFmpeg video assembly
+> and the headless CLI work; the ledger stands at 34/100.** No model has been
+> run in a recorded test or run, and no GPU provider has been exercised. See
+> [TRUTH.md](TRUTH.md) (score table and blockers first),
 > [docs/PRODUCT_GOAL.txt](docs/PRODUCT_GOAL.txt) for the end-state product brief, and
 > [AGENTS.md](AGENTS.md) for contributor instructions. This README
 > describes what actually works today.
@@ -50,6 +52,10 @@ Intelligent execution provider selection — JForge probes available EPs at runt
 | **Linux** | TensorRT → CUDA → ROCm → OpenVINO → CPU |
 
 Override with `-Djforge.ep=cuda` (or any EP key) to force a specific provider.
+
+> No GPU execution provider has been exercised in a recorded run, and no test
+> loads a model. `java -jar jforge-universal.jar hardware` prints the evidence
+> table; today every entry is `unverified`.
 
 ### UI
 - Native look-and-feel: system-native on macOS, FlatLaf with dark/light detection on Windows/Linux
@@ -103,23 +109,25 @@ try (JForge forge = JForge.create()) {
 
 ## Not yet built (honest list)
 The following are **planned** per [docs/PRODUCT_GOAL.txt](docs/PRODUCT_GOAL.txt) or only
-partially wired. Do not report these as working end to end: img2img, inpainting/outpainting,
+partially wired. Do not report these as working end to end: img2img for diffusion
+models (only the upscaler reads an input image), inpainting/outpainting,
 LoRA/ControlNet runtime application, the training optimizer loop, diffusion video
 generation (FFmpeg timeline assembly works), workflow execution (validation and Comfy
-import/export work), Compose desktop UI, and signed installers. The canvas supports layers,
-move/select, undo/redo and save/load, but mask painting and inpaint/outpaint integration
-are still missing.
+import/export work), remote workers, the Compose desktop UI, and signed installers.
+The canvas supports layers, select/move, brush-painted masks, undo/redo and
+save/load; tiles, resize/rotate and inpaint/outpaint execution are still missing.
 
 ## Roadmap
 
 In priority order — each item is something a user would notice:
 
-1. **Image-to-image and inpainting in the workspace**: the request API already accepts an input image; wire it to the canvas with a mask brush.
-2. **LoRA support end to end**: apply `LoRAStack` weights in the SD 1.5/SDXL pipelines, with a picker in the inspector.
-3. **FLUX.1 schnell** as the first modern model family, wired to the existing pipeline SPI with a golden-image test.
-4. **Generation queue with cancel and a history you can re-run** (manifest round-tripping already exists).
-5. **Installers**: `jpackage` builds for macOS, Windows and Linux so users don't need a JDK.
-6. **Delete or finish the remaining scaffolding** (`video/`, `training/`, `plugin/`, `comfy/`, `server/`) so the codebase only contains features that work.
+1. **A recorded generation for every model family**, starting with SD Turbo, and a test that runs a small model. Until then text-to-image is wired but unverified.
+2. **Image-to-image and inpainting in the workspace**: the canvas already has a mask brush and the request API accepts an input image; wire both into the diffusion pipelines.
+3. **LoRA support end to end**: apply `LoRAStack` weights in the SD 1.5/SDXL pipelines, with a picker in the inspector.
+4. **FLUX.1 schnell** as the first modern model family, wired to the existing pipeline SPI with a golden-image test.
+5. **Generation queue with cancel and a history you can re-run** (manifest round-tripping already exists).
+6. **Installers**: `jpackage` builds for macOS, Windows and Linux so users don't need a JDK.
+7. **Delete or finish the remaining scaffolding** (`lora/`, `control/`, `training/`, `script/`, `model/ingest`) so the codebase only contains features that work.
 
 ## Downloads
 
@@ -165,11 +173,12 @@ mvn clean compile exec:java
 mvn -B test -Dort.artifactId=onnxruntime
 ```
 
-The suite (151 tests) covers the typed request API, scheduler math —
+The suite (162 tests) covers the typed request API, scheduler math —
 including hand-computed golden values for every schedule and step
 formula — CLIP/T5 tokenizers against real fixtures, the legacy engine
-bridge, CLI argument parsing, canvas editing, video encoding, and manifest
-round-tripping.
+bridge, CLI argument parsing, canvas editing, video encoding with a real
+FFmpeg, workflow validation, and manifest round-tripping. No test loads a
+model.
 
 ### Build an installer
 
@@ -179,8 +188,8 @@ python scripts/package-installer.py --jar target/jforge-1.0.0-SNAPSHOT.jar --ver
 ```
 
 This produces an app-image ZIP plus the host installer type (MSI/DMG/DEB)
-when `jpackage` is available. Installers are **unsigned**; signing secrets are
-not part of this repository.
+when `jpackage` is available. No installer build has been recorded yet, and
+installers are **unsigned**; signing secrets are not part of this repository.
 
 ## CI / CD
 

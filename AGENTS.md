@@ -4,26 +4,28 @@ JForge is a Java 21 Swing desktop app (plus a headless CLI and an embeddable Jav
 
 The long-term product brief ("competitive with Draw Things") is [`docs/PRODUCT_GOAL.txt`](docs/PRODUCT_GOAL.txt). It describes the destination, not the current state.
 
-## Current state (2026-10-20, after PR #5 was merged)
+## Current state (2026-12-05, with PR #12)
 
 What is real and wired into the app:
 - Per-architecture pipelines (`inference/Sd15OnnxPipeline`, `SdTurbo…`, `SdxlBase…`, `SdxlTurbo…`, `Sd3OnnxPipeline`, `RealEsrganOnnxPipeline`) behind `GenericOnnxService` (now ~600 lines), shared scheduler math with golden tests, deterministic seeds, typed `GenerationRequest`.
-- `api/JForge` facade, `cli/JForgeCli`, model ingestion (`model/ingest`: safetensors headers, Diffusers index), the new workspace UI (`ui/workspace`, design tokens, command palette, status bar).
-- CI runs `mvn test` on Linux and Windows (139 `@Test` methods) and builds the universal and NVIDIA jars.
+- `api/JForge` facade, `cli/JForgeCli`, the workspace UI (`ui/workspace`, design tokens, command palette, status bar) and the layer canvas.
+- CI runs `mvn test` on Linux and Windows (162 tests) and builds the universal and NVIDIA jars.
+
+What is real but unverified: **no test or recorded run loads a model**, so text-to-image and upscaling are wired without proof of output; no GPU execution provider has been run.
 
 What exists only as unwired scaffolding — **no code outside its own package uses it**:
-- `lora/`, `control/` (ControlNet), `training/`, `script/`.
+- `lora/`, `control/` (ControlNet), `training/`, `script/`, `model/ingest` (safetensors and Diffusers parsers), `server/WorkerRegistry`, `storage/Checksum`.
 - `FluxPipeline`, `QwenImagePipeline`, `ZImagePipeline` and `VideoDiffusionPipeline` load a bundle and then return "execution wiring pending".
 - `hardware/HardwareMatrix` labels every GPU `unverified` (no hardware run exists); `jforge hardware` prints that evidence table.
-- `TRUTH.md` reports 63/100; the old 100/100 table is historical (see the correction at the top of `TRUTH.md`).
+- `TRUTH.md` scores 34/100 with a per-point table; the old 100/100 table is historical (see the correction at the top of `TRUTH.md`).
 
 Reachable now:
 - `java -jar jforge-*.jar <args>` dispatches to `JForgeCli`; no arguments still opens the GUI.
 - The layered canvas is a real workspace card: add image layers, select/drag, brush-paint persisted mask layers, undo/redo, delete, visibility, and save/load `.jforge` documents.
-- `VideoEncoder` assembles/trims/scales and concatenates clips through FFmpeg; `jforge video` writes a real MP4.
-- `jforge serve`, `benchmark`, `workflow validate`, `comfy import|export`, `plugin list` and `hardware` expose the server, benchmark harness, workflow/Comfy parsers, ServiceLoader plugins and hardware ledger from the CLI.
+- `VideoEncoder` trims, scales, pads and concatenates clips through FFmpeg; `jforge video` writes a real MP4. Tool processes are drained on a reader thread under a real timeout and torn down with their children.
+- `jforge serve`, `benchmark`, `workflow validate`, `comfy import|export`, `plugin list` and `hardware` expose the server, benchmark harness, workflow/Comfy parsers, ServiceLoader plugins and hardware ledger from the CLI. `workflow validate` checks unique node ids, edges that join existing nodes, and a non-empty graph.
 - GPU Maven profiles are opt-in (`-Pgpu-windows` / `-Pgpu-linux`).
-- `JForge.generate` runs a `MemoryManager` preflight and fails early when the estimated model + latent + step memory exceeds the heap.
+- `JForge.generate` runs a `MemoryManager` preflight and fails early when the estimated model + latent + step memory exceeds the heap. This covers the CLI and the embeddable API only: the desktop window calls `InferenceService` directly.
 
 ## Commands
 
@@ -61,6 +63,8 @@ Force an execution provider with `-Djforge.ep=cpu|coreml|cuda|tensorrt|directml|
 4. Never block the Swing EDT with model loading, inference or downloads; post results back with `SwingUtilities.invokeLater`.
 5. Downloads go to temp files and are moved into place only when complete. Validate archive paths, sanitise model IDs used in paths, and never log Hugging Face tokens.
 6. Pin dependency versions in `pom.xml`. Don't commit model weights, generated images or `target/`.
+7. Tests must not write into the real home directory: use `@TempDir`, and point components that persist files at it (`CanvasPanel.setMaskDirectory`). `CanvasPanelTest` used to create `~/.jforge/canvas-masks` on every run.
+8. A command named `validate` has to reject something. When you add a check that only parses or enumerates, say so in its output and in `TRUTH.md`.
 
 ## Git workflow and done
 
