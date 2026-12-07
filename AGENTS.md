@@ -10,8 +10,8 @@ What is real and wired into the app:
 - Per-architecture pipelines (`inference/Sd15OnnxPipeline`, `SdTurbo…`, `SdxlBase…`, `SdxlTurbo…`, `Sd3OnnxPipeline`, `RealEsrganOnnxPipeline`) behind `GenericOnnxService` (now ~600 lines), shared scheduler math with golden tests, deterministic seeds, typed `GenerationRequest`.
 - `api/JForge` facade, `cli/JForgeCli`, the workspace UI (`ui/workspace`, design tokens, command palette, status bar) and the layer canvas.
 - `hardware/HardwareMatrix`: every GPU is `unverified` because no hardware run exists; `jforge hardware` prints that table.
-- CI runs `mvn test` on Linux (under Xvfb) and Windows and builds the universal and NVIDIA jars. The suite has 180 tests locally; the Windows runner skips the 7 that need FFmpeg or `sh`.
-- `TRUTH.md` scores 35/100 with a per-point table; the old 100/100 table is historical (see the correction at the top of `TRUTH.md`).
+- CI runs `mvn test` on Linux (under Xvfb), Windows and macOS and builds the universal and NVIDIA jars. The suite has 184 tests locally; the Windows runner skips the 7 that need FFmpeg or `sh`.
+- `TRUTH.md` scores 36.5/100 with a per-point table; the old 100/100 table is historical (see the correction at the top of `TRUTH.md`).
 
 What is real but unverified: **no test or recorded run loads a model**, so text-to-image and upscaling are wired without proof of output; no GPU execution provider has been run.
 
@@ -25,7 +25,7 @@ Reachable now:
 - `VideoEncoder` trims, converts to square pixels, scales, pads and concatenates clips through FFmpeg; `jforge video` writes a real MP4. Relative clip paths are taken relative to the timeline file. Tool processes are drained on a reader thread under a real timeout and torn down with their children.
 - `jforge video`, `workflow validate`, `comfy import|export`, `plugin list` and `hardware` need no engine. `serve`, `benchmark`, `generate`, `upscale` and `model list` create one. `workflow validate` checks unique node ids, edges that join existing nodes, and a non-empty graph; `comfy import` keeps the ComfyUI node keys, which the links between nodes refer to.
 - GPU Maven profiles are opt-in (`-Pgpu-windows` / `-Pgpu-linux`).
-- `JForge.generate` runs a `MemoryManager` preflight against the machine's memory budget, because ONNX Runtime keeps weights outside the Java heap, and fails early when the estimate exceeds it. This covers the CLI and the embeddable API only: the desktop window calls `InferenceService` directly.
+- `JForge.generate` runs a `MemoryManager` preflight against the machine's memory budget, because ONNX Runtime keeps weights outside the Java heap, and fails early when the estimate exceeds it. The desktop window is covered too: `PreflightedInferenceService` wraps each task service it calls.
 - `SecurityAudit.isSafePath` resolves symbolic links: a link inside the models directory cannot lead a download out of it.
 
 ## Commands

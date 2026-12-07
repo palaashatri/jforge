@@ -8,7 +8,7 @@ upscaling through ONNX Runtime with automatic GPU execution-provider
 selection (CoreML, CUDA, TensorRT, DirectML, OpenVINO, ROCm).
 
 > Status: **the engine, workspace shell, layer canvas, FFmpeg video assembly
-> and the headless CLI work; the ledger stands at 35/100 with a per-point
+> and the headless CLI work; the ledger stands at 36.5/100 with a per-point
 > table.** No model has been run in a recorded test or run, and no GPU provider
 > has been exercised. See
 > [TRUTH.md](TRUTH.md) (score table and blockers first),
@@ -175,7 +175,7 @@ mvn clean compile exec:java
 mvn -B test -Dort.artifactId=onnxruntime
 ```
 
-The suite (180 tests) covers the typed request API, scheduler math —
+The suite (184 tests) covers the typed request API, scheduler math —
 including hand-computed golden values for every schedule and step
 formula — CLIP/T5 tokenizers against real fixtures, the legacy engine
 bridge, CLI argument parsing, the desktop window being built, canvas

@@ -25,12 +25,17 @@ What changed since the audit:
 - The layered canvas is a reachable workspace card with image layers, select/drag, brush-painted mask layers, undo/redo, delete, visibility and `.jforge` save/load, covered by `CanvasPanelTest`. Each finished stroke is stored as a new PNG, so undo brings the earlier strokes back, and the file name cannot be steered out of the mask directory by a layer id.
 - The desktop window opens on the Imagine card. Between two commits of PR #12 its constructor threw a `NullPointerException` before anything was shown (the initial card was selected before the workspace shell existed); `MainFrameTest` builds the real window on every test run now.
 - `jforge serve`, `benchmark`, `workflow validate`, `comfy import|export`, `plugin list` and `hardware` expose the REST server, benchmark harness, workflow/Comfy parsers, ServiceLoader plugin discovery and the hardware table from the CLI. `workflow validate` checks the graph (unique node ids, edges join existing nodes, at least one node); it used to accept anything that parsed. `comfy import` keeps the ComfyUI node keys, which the links between nodes refer to.
-- `JForge.generate` runs a `MemoryManager` preflight against the machine's memory budget, not the Java heap: ONNX Runtime keeps weights outside the heap. That covers the CLI and the embeddable API only: the desktop window calls `InferenceService` directly.
+- `JForge.generate` runs a `MemoryManager` preflight against the machine's memory budget, not the Java heap: ONNX Runtime keeps weights outside the heap. The desktop window now goes through the same preflight: `PreflightedInferenceService` wraps each task service it calls (`PreflightedInferenceServiceTest`, 4).
 - `SecurityAudit.isSafePath` resolves symbolic links, so a link inside the models directory cannot lead a download out of it.
 - The GPU Maven profiles are opt-in, so a plain `mvn package` builds the CPU runtime.
 - `HardwareMatrix` marks every entry `unverified`; `jforge hardware` prints `Verified entries: 0`.
 
-### Score: 35 / 100, by point
+Update (2026-12-07): the desktop window now runs the memory preflight too
+(`PreflightedInferenceService` in `JForgeApp`), so 6a is 3/3 and the total is
+36.5. A macOS test job was added to `build.yml`; the other remaining items are
+listed under "Pending tasks" below with why they cannot be completed here.
+
+### Score: 36.5 / 100, by point
 
 Category weights are those of the withdrawn table further down. Each part of a category is credited by this rule:
 
@@ -52,7 +57,7 @@ Category weights are those of the withdrawn table further down. Each part of a c
 | 4a | Canvas document model and `.jforge` persistence | 4 / 4 | Canvas card save/load | `CanvasDocumentTest` (9: JSON round trip, one history entry per drag), `CanvasPanelTest.savesAndReopensDocument` |
 | 4b | Brush-painted masks | 2 / 2 | Canvas card, brush tool | `CanvasPanelTest`: strokes are written and shown, two masks keep their strokes apart, undo restores the strokes before the last one, a layer id cannot place a file outside the mask directory, a failed store stops the document save |
 | 4c | Image layers, select/drag, undo/redo, delete, visibility | 2 / 2 | Canvas card | `CanvasPanelTest.aDragFollowsThePointerFromWhereItStartedAndIsOneUndoStep` (real mouse events at 400 % zoom), the other `CanvasPanelTest` tests |
-| 6a | Memory preflight against the machine's memory budget | 1.5 / 3 | `jforge generate` and the embeddable API (not the desktop window) | `MemoryManagerTest` (4), `JForgeTest.thePreflightComparesAgainstTheMemoryBudgetNotTheJavaHeap` |
+| 6a | Memory preflight against the machine's memory budget | 3 / 3 | `jforge generate`, the embeddable API and the desktop window | `MemoryManagerTest` (4), `JForgeTest.thePreflightComparesAgainstTheMemoryBudgetNotTheJavaHeap`, `PreflightedInferenceServiceTest` (4: refuses before the service runs, admits and delegates, the budget is not the heap, a request without a model is left to the service) |
 | 6b | Benchmark harness | 1 / 2 | `jforge benchmark` | `BenchmarkTest` (3, stand-in engine); no run, no model installed |
 | 7a | Workspace shell and design system | 2.5 / 5 | the app window | `DesignTokensTest` (5), `WorkspaceShellTest` (4), `MainFrameTest` (2: the real window is built on the event thread; the canvas shortcuts stay inert on other cards). Nothing renders in a test |
 | 7b | Capability-driven inspector | 1.5 / 3 | the app window | `InspectorControllerTest` (5) |
@@ -62,7 +67,7 @@ Category weights are those of the withdrawn table further down. Each part of a c
 | 10a | Jar CLI dispatch and the embeddable `JForge` API | 2 / 2 | `java -jar jforge-*.jar …` | `JForgeCliTest` (6, including commands that run without an engine), `JForgeTest` (7); the jar run below |
 | 10b | REST server | 1 / 1 | `jforge serve` | `JForgeServerTest.versionAndModelsEndpoints`; jar run: `/api/version`, `/api/status`, `/api/models`, `/api/generate` (200), wrong method → 405 |
 | 10c | Workflow and ComfyUI parsers with graph validation; ServiceLoader plugin discovery | 0.5 / 1 | `jforge workflow validate`, `jforge comfy import\|export`, `jforge plugin list` | `WorkflowGraphTest` (7), `ComfyWorkflowTest` (4: imported nodes keep the keys their links name), `PluginManagerTest` (3); jar run; the shipped jar contains no plugin |
-| | **Total** | **35 / 100** | | |
+| | **Total** | **36.5 / 100** | | |
 
 **Not credited:**
 
@@ -83,7 +88,7 @@ Category weights are those of the withdrawn table further down. Each part of a c
 2. Apply LoRA weights in the SD 1.5/SDXL pipelines and reach them from the inspector: up to +10.
 3. img2img, then inpaint/outpaint through the pipelines: up to +4.
 4. One recorded run per GPU backend: up to +5.
-5. Route the window through `JForge.generate`, so the memory preflight covers it (6a +1.5), and wire `ModelBundleFactory` into registry discovery (up to +6).
+5. Wire `ModelBundleFactory` into registry discovery (up to +6); the window now runs the memory preflight through `PreflightedInferenceService` (6a credited).
 
 **Recorded runs (2026-12-05).** Development machine: Apple M2 Pro, macOS 27.2.1, JDK 21.0.2 (Zulu), Maven 3.10.2, FFmpeg 9.1.
 
@@ -113,7 +118,7 @@ placeholder, or documentation does **not** count as implemented.
 ## Historical self-score table (2026-08-25 — withdrawn)
 
 > The table below is kept for history. It is **not** the current score; the
-> correction above and the 35/100 score supersede it.
+> correction above and the 36.5/100 score supersede it.
 
 **Total: 100 / 100**
 
@@ -344,7 +349,7 @@ Blockers:
 | GPU execution providers (CoreML/CUDA/TensorRT/DirectML/OpenVINO/ROCm) | unverified | selection code in `configureExecutionProvider`; no run on any GPU is recorded, and `jforge hardware` lists every entry `unverified` (AGENTS.md rule 3) |
 | EP override `-Djforge.ep=` | implemented | README |
 | Device enumeration UI | implemented | `engine.backend.Device` + `OnnxRuntimeBackend` enumeration (`OnnxRuntimeBackendTest`, 2 tests), status bar |
-| Memory manager preflight | implemented | `JForge.generate` estimates base+latent+step memory, compares it with the machine's memory budget (ONNX Runtime keeps weights outside the Java heap), fails early with an actionable message, and tracks loaded components; `MemoryManagerTest`/`JForgeTest` cover it. CLI and embeddable API only: the desktop window calls `InferenceService` directly |
+| Memory manager preflight | implemented | `JForge.generate` estimates base+latent+step memory, compares it with the machine's memory budget (ONNX Runtime keeps weights outside the Java heap), fails early with an actionable message, and tracks loaded components; `MemoryManagerTest`/`JForgeTest` cover it. The desktop window is covered too: `JForgeApp` wraps each task service in `PreflightedInferenceService` (`PreflightedInferenceServiceTest`) |
 | Benchmark harness | implemented | `perf.BenchmarkHarness` + `perf.BenchmarkResult` + `BenchmarkTest` |
 
 ### UI / product
@@ -401,19 +406,27 @@ Blockers:
 | Integration | implemented | `JForgeServerTest` E2E (HttpClient), `VideoTimelineTest` (real FFmpeg and ffprobe), `WorkflowGraphTest`, `ComfyWorkflowTest` |
 | CI — Linux build | implemented | `build.yml` (test + package) |
 | CI — Windows | implemented | `test-windows` (windows-latest, JDK 21) |
-| CI — macOS | unverified | no macOS runner in `build.yml`; the 2026-12-05 local run below is the only macOS evidence |
-| CI — tests run | implemented | `test` and `test-windows` run on every pull request to `main`. Locally (macOS arm64, JDK 21.0.2, 2026-12-05): 162 tests, 0 failures, 0 skipped. PR #12 on `d6055db` ([run 47449087783](https://github.com/palaashatri/jforge/actions/runs/47449087783)): Windows ran 162 with **7 skipped** (the FFmpeg and `sh` tests: the runner has neither); the ubuntu job passed but ran with `mvn -q`, which prints no counts — it runs without `-q` from the next commit |
+| CI — macOS | implemented | `test-macos` (macos-latest, JDK 21) runs the suite added on 2026-12-07; the first run is on this PR. No window server, so `MainFrameTest` skips itself there, and the video tests skip when FFmpeg is absent |
+| CI — tests run | implemented | `test`, `test-windows` and `test-macos` run on every pull request to `main`. Locally (macOS arm64, JDK 21, 2026-12-07): 184 tests, 0 failures, 0 skipped. PR #12 (merged 2026-12-07) was green on Linux, Windows and both jar builds ([run 47755402844](https://github.com/palaashatri/jforge/actions/runs/47755402844)); the Windows runner skips the 7 tests that need FFmpeg or `sh` |
 
 ---
 
 ## Known blockers / risks
 
 1. **No model has been run in a recorded test or run.** No test loads ONNX weights, and no generation is recorded anywhere in this file. Text-to-image for the five ONNX families is wired but unverified (1c and 3a in the score table). This is the first gap to close.
-2. **CI on `main`.** The test jobs run on pull requests to `main` (PR #12: green on ubuntu and Windows); no run on `main` itself is recorded yet. Local `mvn test` is green (162 tests). The Windows runner has no FFmpeg, so the video tests are skipped there; the FFmpeg-backed tests have run on macOS only.
+2. **CI on `main`.** The test jobs run on pull requests to `main` (PR #12 merged 2026-12-07 after a green run on Linux, Windows and both jars); the macOS job is new, so its first run is on the next PR. Local `mvn test` is green (184 tests). The Windows runner has no FFmpeg, so the video tests are skipped there; the FFmpeg-backed tests have run on macOS only.
 3. **Single-module build.** Acceptable interim per migration rule (package boundaries first); multi-module split is incremental and does not block release.
 4. **Legacy adapter fidelity.** Pipelines still pick schedulers internally by model id; `request.scheduler()` is advisory and `batchSize>1` is sequential derived-seed runs (documented honest limitation).
 5. **No GPU run exists.** `HardwareMatrix` marks all six entries `unverified` and `jforge hardware` prints `Verified entries: 0`; the earlier "RTX 40/30 verified locally" came from a hard-coded list. On the 2026-12-05 development machine (Apple M2 Pro) the universal jar reports that the CoreML provider loads. That is enumeration, not a run.
 6. **Installers/signing.** Shade fat JARs are real; `scripts/package-installer.py` wraps `jpackage`, but no installer build is recorded and macOS/Windows signing requires secrets.
+
+## Pending tasks and why they are not done (2026-12-07)
+
+- **Model-level generation (1c, 3a; the download part of 2a).** Blocked in this environment: no model weights are installed (`~/.jforge-models` is empty) and no generation is recorded; fetching multi-GB ONNX weights from Hugging Face is an external dependency, and CPU inference of a diffusion model is slow. Needs an owner-provided model or a download.
+- **GPU execution providers (5 points).** Blocked: no GPU hardware here, and AGENTS.md rule 3 forbids claiming a backend from enumeration.
+- **Installers and signing.** Blocked: no `jpackage` installer build is recorded and signing needs secrets that are not in this repository.
+- **`ModelBundleFactory` registry discovery (up to +6).** Not wired: `GenericOnnxService` dispatches by model id, so registering a discovered Diffusers/safetensors bundle would advertise a model that cannot generate (AGENTS.md rule 1). It needs a per-bundle pipeline execution path first.
+- **LoRA/ControlNet application and the Compose presentation layer.** Feature work, not ledger completion; unchanged and documented in their registers.
 
 ---
 
