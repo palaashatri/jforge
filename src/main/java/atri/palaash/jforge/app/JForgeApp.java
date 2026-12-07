@@ -2,7 +2,10 @@ package atri.palaash.jforge.app;
 
 import atri.palaash.jforge.cli.JForgeCli;
 import atri.palaash.jforge.inference.InferenceService;
+import atri.palaash.jforge.inference.PreflightedInferenceService;
 import atri.palaash.jforge.inference.ServiceFactory;
+import atri.palaash.jforge.memory.MemoryManager;
+import atri.palaash.jforge.model.ModelDescriptor;
 import atri.palaash.jforge.model.ModelRegistry;
 import atri.palaash.jforge.model.TaskType;
 import atri.palaash.jforge.storage.ModelDownloader;
@@ -11,7 +14,10 @@ import atri.palaash.jforge.ui.MainFrame;
 import atri.palaash.jforge.ui.NativeLookAndFeel;
 
 import javax.swing.SwingUtilities;
+import java.io.IOException;
 import java.net.http.HttpClient;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.EnumMap;
 import java.util.Map;
@@ -55,8 +61,12 @@ public class JForgeApp {
         ModelDownloader downloader = new ModelDownloader(httpClient, storage, workerPool);
         Map<TaskType, InferenceService> services = new EnumMap<>(TaskType.class);
         ServiceFactory serviceFactory = new ServiceFactory(registry, storage, workerPool);
+        // The window calls InferenceService directly; wrap it in the same
+        // memory preflight JForge.generate runs, against physical memory.
+        MemoryManager windowMemory = new MemoryManager(MemoryManager.physicalMemoryBytes());
         for (TaskType type : TaskType.values()) {
-            services.put(type, serviceFactory.create(type));
+            services.put(type, new PreflightedInferenceService(
+                    serviceFactory.create(type), windowMemory, descriptor -> modelBytes(storage, descriptor)));
         }
 
         Runtime.getRuntime().addShutdownHook(new Thread(workerPool::close));
@@ -67,6 +77,22 @@ public class JForgeApp {
             MainFrame frame = new MainFrame(registry, storage, downloader, services);
             frame.setVisible(true);
         });
+    }
+
+    /**
+     * The model's weight size: the registered size, else the file actually on
+     * disk (0 when it has not been downloaded yet).
+     */
+    private static long modelBytes(ModelStorage storage, ModelDescriptor descriptor) {
+        if (descriptor.fileSizeBytes() > 0) {
+            return descriptor.fileSizeBytes();
+        }
+        Path file = storage.modelPath(descriptor);
+        try {
+            return Files.isRegularFile(file) ? Files.size(file) : 0;
+        } catch (IOException e) {
+            return 0;
+        }
     }
 
     /**

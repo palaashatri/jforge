@@ -3,6 +3,7 @@ package atri.palaash.jforge.memory;
 import atri.palaash.jforge.api.GenerationRequest;
 import atri.palaash.jforge.engine.ModelBundle;
 
+import java.lang.management.ManagementFactory;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -24,20 +25,44 @@ public final class MemoryManager {
 
     /** Estimate from an explicit base model size (bytes). */
     public MemoryEstimate estimate(long baseBytes, GenerationRequest req) {
-        long latent = (long) req.width() * req.height() * 4 * 4;
-        long batch = latent * req.batchSize();
-        long steps = batch * req.steps() / 20;
-        long total = baseBytes + batch + steps;
+        return estimate(baseBytes, req.width(), req.height(), req.batchSize(), req.steps());
+    }
+
+    /**
+     * Estimate for an explicit shape. The window's legacy request carries the
+     * step count in its batch slot, so callers pass the parts they mean.
+     */
+    public MemoryEstimate estimate(long baseBytes, int width, int height, int batchSize, int steps) {
+        long latent = (long) width * height * 4 * 4;
+        long batch = latent * batchSize;
+        long stepsTerm = batch * steps / 20;
+        long total = baseBytes + batch + stepsTerm;
         if (mode == MemoryMode.LOW) total = (long)(total * 0.7);
         if (mode == MemoryMode.PERFORMANCE) total = (long)(total * 1.3);
         long mb = 1024 * 1024;
         String breakdown = String.format("base=%d MB + latents=%d MB + steps=%d MB (mode=%s)",
-                baseBytes / mb, batch / mb, steps / mb, mode);
+                baseBytes / mb, batch / mb, stepsTerm / mb, mode);
         return MemoryEstimate.of(total, breakdown);
     }
 
     /** The memory an estimate has to fit in: model weights and activations. */
     public long availableBytes() { return availableBytes; }
+
+    /**
+     * The memory ONNX Runtime loads weights and activations into: the
+     * machine's physical memory. The Java heap limit stands in only where the
+     * size of the memory cannot be read.
+     */
+    public static long physicalMemoryBytes() {
+        java.lang.management.OperatingSystemMXBean os = ManagementFactory.getOperatingSystemMXBean();
+        if (os instanceof com.sun.management.OperatingSystemMXBean bean) {
+            long total = bean.getTotalMemorySize();
+            if (total > 0) {
+                return total;
+            }
+        }
+        return Runtime.getRuntime().maxMemory();
+    }
 
     public boolean canFit(MemoryEstimate est) { return est.fitsIn(availableBytes); }
 

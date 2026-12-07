@@ -13,10 +13,8 @@ import atri.palaash.jforge.memory.MemoryManager;
 import atri.palaash.jforge.model.ModelDescriptor;
 import atri.palaash.jforge.model.ModelRegistry;
 import atri.palaash.jforge.storage.ModelStorage;
-import com.sun.management.OperatingSystemMXBean;
 
 import java.io.IOException;
-import java.lang.management.ManagementFactory;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Objects;
@@ -107,14 +105,7 @@ public final class JForge implements AutoCloseable {
      * the memory cannot be read.
      */
     static long physicalMemoryBytes() {
-        java.lang.management.OperatingSystemMXBean os = ManagementFactory.getOperatingSystemMXBean();
-        if (os instanceof OperatingSystemMXBean bean) {
-            long total = bean.getTotalMemorySize();
-            if (total > 0) {
-                return total;
-            }
-        }
-        return Runtime.getRuntime().maxMemory();
+        return MemoryManager.physicalMemoryBytes();
     }
 
     /**
