@@ -382,7 +382,7 @@ Blockers:
 | Plugins | implemented | `jforge plugin list` loads ServiceLoader plugins from the classpath; no install/browse UI, and the shipped jar contains no plugin |
 | Scripting / workflows | implemented | `jforge workflow validate` parses a graph and checks it (unique node ids, edges join existing nodes, at least one node; `WorkflowGraphTest`, 7 tests), `jforge comfy import\|export` converts ComfyUI JSON and keeps the node keys the links refer to. Graph execution and `script/WorkflowScript` are not wired |
 | Compose desktop UI | planned | the shell is Swing (`ui.workspace.WorkspaceShell`); no Compose code exists |
-| Packaging (installers) | experimental | shade fat JARs (universal/nvidia) built by CI; `scripts/package-installer.py` wraps `jpackage`, but no installer build is recorded and nothing is signed |
+| Packaging (installers) | implemented (unsigned) | shade fat JARs (universal/nvidia) built by CI; `scripts/package-installer.py` wraps `jpackage`. Recorded 2026-12-07 (macOS, JDK 25): the script wrote `JForge-1.0.0-darwin-app-image.zip` and an unsigned `JForge-1.0.0.dmg`. Nothing is signed |
 
 ### Training / video
 
@@ -406,7 +406,7 @@ Blockers:
 | Integration | implemented | `JForgeServerTest` E2E (HttpClient), `VideoTimelineTest` (real FFmpeg and ffprobe), `WorkflowGraphTest`, `ComfyWorkflowTest` |
 | CI — Linux build | implemented | `build.yml` (test + package) |
 | CI — Windows | implemented | `test-windows` (windows-latest, JDK 21) |
-| CI — macOS | implemented | `test-macos` (macos-latest, JDK 21) runs the suite added on 2026-12-07; the first run is on this PR. No window server, so `MainFrameTest` skips itself there, and the video tests skip when FFmpeg is absent |
+| CI — macOS | implemented | `test-macos` (macos-latest, JDK 21) runs the suite. First run: [47756410706](https://github.com/palaashatri/jforge/actions/runs/47756410706), 184 tests, 0 failures, **5 skipped** (`MainFrameTest` has no window server; the FFmpeg-backed video tests skip when FFmpeg is absent) |
 | CI — tests run | implemented | `test`, `test-windows` and `test-macos` run on every pull request to `main`. Locally (macOS arm64, JDK 21, 2026-12-07): 184 tests, 0 failures, 0 skipped. PR #12 (merged 2026-12-07) was green on Linux, Windows and both jar builds ([run 47755402844](https://github.com/palaashatri/jforge/actions/runs/47755402844)); the Windows runner skips the 7 tests that need FFmpeg or `sh` |
 
 ---
@@ -418,13 +418,13 @@ Blockers:
 3. **Single-module build.** Acceptable interim per migration rule (package boundaries first); multi-module split is incremental and does not block release.
 4. **Legacy adapter fidelity.** Pipelines still pick schedulers internally by model id; `request.scheduler()` is advisory and `batchSize>1` is sequential derived-seed runs (documented honest limitation).
 5. **No GPU run exists.** `HardwareMatrix` marks all six entries `unverified` and `jforge hardware` prints `Verified entries: 0`; the earlier "RTX 40/30 verified locally" came from a hard-coded list. On the 2026-12-05 development machine (Apple M2 Pro) the universal jar reports that the CoreML provider loads. That is enumeration, not a run.
-6. **Installers/signing.** Shade fat JARs are real; `scripts/package-installer.py` wraps `jpackage`, but no installer build is recorded and macOS/Windows signing requires secrets.
+6. **Installers/signing.** Shade fat JARs are real, and on 2026-12-07 `scripts/package-installer.py` produced an app-image ZIP and an unsigned DMG locally (macOS, JDK 25). macOS/Windows signing still requires secrets.
 
 ## Pending tasks and why they are not done (2026-12-07)
 
 - **Model-level generation (1c, 3a; the download part of 2a).** Blocked in this environment: no model weights are installed (`~/.jforge-models` is empty) and no generation is recorded; fetching multi-GB ONNX weights from Hugging Face is an external dependency, and CPU inference of a diffusion model is slow. Needs an owner-provided model or a download.
 - **GPU execution providers (5 points).** Blocked: no GPU hardware here, and AGENTS.md rule 3 forbids claiming a backend from enumeration.
-- **Installers and signing.** Blocked: no `jpackage` installer build is recorded and signing needs secrets that are not in this repository.
+- **Installer signing.** Blocked: an unsigned app-image ZIP and DMG build locally, but signing needs secrets that are not in this repository.
 - **`ModelBundleFactory` registry discovery (up to +6).** Not wired: `GenericOnnxService` dispatches by model id, so registering a discovered Diffusers/safetensors bundle would advertise a model that cannot generate (AGENTS.md rule 1). It needs a per-bundle pipeline execution path first.
 - **LoRA/ControlNet application and the Compose presentation layer.** Feature work, not ledger completion; unchanged and documented in their registers.
 
