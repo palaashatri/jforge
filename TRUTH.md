@@ -20,15 +20,17 @@ Supersedes the 2026-10-20 findings where they say otherwise, and replaces the
 
 What changed since the audit:
 
-- `JForgeApp.main` hands any arguments to `JForgeCli`; `java -jar jforge-*.jar model list` works.
-- `video/VideoEncoder` assembles real MP4 files through FFmpeg (trim, scale/pad, fps, concat; ffprobe metadata) and `jforge video` exposes it. Two defects were fixed on the way: multi-clip timelines failed for lack of a `;` before the concat chain, and the FFmpeg/ffprobe timeouts could never fire because output was read to EOF before the timed wait.
-- The layered canvas is a reachable workspace card with image layers, select/drag, brush-painted mask layers (PNG), undo/redo, delete, visibility and `.jforge` save/load, covered by `CanvasPanelTest`.
-- `jforge serve`, `benchmark`, `workflow validate`, `comfy import|export`, `plugin list` and `hardware` expose the REST server, benchmark harness, workflow/Comfy parsers, ServiceLoader plugin discovery and the hardware table from the CLI. `workflow validate` checks the graph (unique node ids, edges join existing nodes, at least one node); it used to accept anything that parsed.
-- `JForge.generate` runs a `MemoryManager` preflight. That covers the CLI and the embeddable API only: the desktop window calls `InferenceService` directly.
+- `JForgeApp.main` hands any arguments to `JForgeCli`; `java -jar jforge-*.jar model list` works. `video`, `workflow`, `comfy`, `plugin` and `hardware` run without creating the engine.
+- `video/VideoEncoder` assembles real MP4 files through FFmpeg (trim, square pixels, scale/pad, fps, concat; ffprobe metadata) and `jforge video` exposes it. Defects fixed on the way: multi-clip timelines failed for lack of a `;` before the concat chain; the FFmpeg/ffprobe timeouts could never fire because output was read to EOF before the timed wait; clips with different sample aspect ratios were refused by `concat`.
+- The layered canvas is a reachable workspace card with image layers, select/drag, brush-painted mask layers, undo/redo, delete, visibility and `.jforge` save/load, covered by `CanvasPanelTest`. Each finished stroke is stored as a new PNG, so undo brings the earlier strokes back, and the file name cannot be steered out of the mask directory by a layer id.
+- The desktop window opens on the Imagine card. Between two commits of PR #12 its constructor threw a `NullPointerException` before anything was shown (the initial card was selected before the workspace shell existed); `MainFrameTest` builds the real window on every test run now.
+- `jforge serve`, `benchmark`, `workflow validate`, `comfy import|export`, `plugin list` and `hardware` expose the REST server, benchmark harness, workflow/Comfy parsers, ServiceLoader plugin discovery and the hardware table from the CLI. `workflow validate` checks the graph (unique node ids, edges join existing nodes, at least one node); it used to accept anything that parsed. `comfy import` keeps the ComfyUI node keys, which the links between nodes refer to.
+- `JForge.generate` runs a `MemoryManager` preflight against the machine's memory budget, not the Java heap: ONNX Runtime keeps weights outside the heap. That covers the CLI and the embeddable API only: the desktop window calls `InferenceService` directly.
+- `SecurityAudit.isSafePath` resolves symbolic links, so a link inside the models directory cannot lead a download out of it.
 - The GPU Maven profiles are opt-in, so a plain `mvn package` builds the CPU runtime.
 - `HardwareMatrix` marks every entry `unverified`; `jforge hardware` prints `Verified entries: 0`.
 
-### Score: 34 / 100, by point
+### Score: 35 / 100, by point
 
 Category weights are those of the withdrawn table further down. Each part of a category is credited by this rule:
 
@@ -42,25 +44,25 @@ Category weights are those of the withdrawn table further down. Each part of a c
 | # | Credited capability | Points | Reachable path | Evidence |
 |---|---|---|---|---|
 | 1a | Scheduler math, deterministic seeds, CLIP/T5 tokenizers | 5 / 5 | every ONNX pipeline | `SchedulerGoldenTest` (12, hand-computed values), `SchedulerTest` (6), `SchedulerMathTest` (5), `LatentNoiseTest` (3), `ClipTokenizerTest` and `T5TokenizerTest` (6, real fixture files) |
-| 1b | Typed `GenerationRequest` → legacy ONNX engine | 3 / 6 | `jforge generate` → `JForge.generate` → `LegacyInferencePipeline` | `GenerationRequestTest` (9), `RequestMapperTest` (6), `LegacyInferencePipelineTest` (5, stand-in service), `PipelineCapabilitiesTest` (3), `JForgeTest` (5); the jar run reaches the engine boundary (usage output, unknown-model error) |
+| 1b | Typed `GenerationRequest` → legacy ONNX engine | 3 / 6 | `jforge generate` → `JForge.generate` → `LegacyInferencePipeline` | `GenerationRequestTest` (9), `RequestMapperTest` (6), `LegacyInferencePipelineTest` (5, stand-in service), `PipelineCapabilitiesTest` (3), `JForgeTest` (7); the jar run reaches the engine boundary (usage output, unknown-model error) |
 | 1c | SD 1.5, SD Turbo, SDXL Turbo, SDXL Base and SD 3.5 generation | 1 / 4 | Text to Image card; `jforge generate` | wired, but **no test or recorded run loads a model and produces an image** |
-| 2a | Model registry and Hugging Face download with resume and gated-token auth | 1 / 4 | Models card; `jforge model list` | the jar run lists 6 registered models; `SecurityAuditTest` (2) covers the path checks `ModelDownloader` makes; no download test or run |
+| 2a | Model registry and Hugging Face download with resume and gated-token auth | 1 / 4 | Models card; `jforge model list` | the jar run lists 6 registered models; `SecurityAuditTest` (3) covers the path checks `ModelDownloader` makes, symbolic links included; no download test or run |
 | 3a | Text-to-image form: prompt, negative prompt, steps, CFG, seed, size, presets | 2 / 4 | Text to Image card | `InspectorControllerTest` (5, capability-driven fields); no generation recorded |
 | 3b | Tiled Real-ESRGAN upscale; batch as sequential derived-seed runs | 0.5 / 2 | Upscale card; `jforge upscale` | `JForgeCliTest` builds the request (2 tests); no run |
-| 4a | Canvas document model and `.jforge` persistence | 4 / 4 | Canvas card save/load | `CanvasDocumentTest` (7, JSON round trip), `CanvasPanelTest.savesAndReopensDocument` |
-| 4b | Brush-painted masks persisted as PNG | 2 / 2 | Canvas card, brush tool | `CanvasPanelTest.paintsAndPersistsMaskLayer` checks the written pixels |
-| 4c | Image layers, select/drag, undo/redo, delete, visibility | 1 / 2 | Canvas card | the other four `CanvasPanelTest` tests; select/drag have no test |
-| 6a | Memory preflight | 1.5 / 3 | `jforge generate` and the embeddable API (not the desktop window) | `MemoryManagerTest` (4), `JForgeTest.memoryEstimateScalesWithRequest` |
+| 4a | Canvas document model and `.jforge` persistence | 4 / 4 | Canvas card save/load | `CanvasDocumentTest` (9: JSON round trip, one history entry per drag), `CanvasPanelTest.savesAndReopensDocument` |
+| 4b | Brush-painted masks | 2 / 2 | Canvas card, brush tool | `CanvasPanelTest`: strokes are written and shown, two masks keep their strokes apart, undo restores the strokes before the last one, a layer id cannot place a file outside the mask directory, a failed store stops the document save |
+| 4c | Image layers, select/drag, undo/redo, delete, visibility | 2 / 2 | Canvas card | `CanvasPanelTest.aDragFollowsThePointerFromWhereItStartedAndIsOneUndoStep` (real mouse events at 400 % zoom), the other `CanvasPanelTest` tests |
+| 6a | Memory preflight against the machine's memory budget | 1.5 / 3 | `jforge generate` and the embeddable API (not the desktop window) | `MemoryManagerTest` (4), `JForgeTest.thePreflightComparesAgainstTheMemoryBudgetNotTheJavaHeap` |
 | 6b | Benchmark harness | 1 / 2 | `jforge benchmark` | `BenchmarkTest` (3, stand-in engine); no run, no model installed |
-| 7a | Workspace shell and design system | 2.5 / 5 | the app window | `DesignTokensTest` (5), `WorkspaceShellTest` (4): headless structure checks, nothing renders |
+| 7a | Workspace shell and design system | 2.5 / 5 | the app window | `DesignTokensTest` (5), `WorkspaceShellTest` (4), `MainFrameTest` (2: the real window is built on the event thread; the canvas shortcuts stay inert on other cards). Nothing renders in a test |
 | 7b | Capability-driven inspector | 1.5 / 3 | the app window | `InspectorControllerTest` (5) |
-| 7c | Model manager, history gallery and filmstrip, command palette, developer console, status bar | 1 / 4 | the app window | assembled by `MainFrame`; no test drives them, and the status bar is only ever set to idle |
+| 7c | Model manager, history gallery and filmstrip, command palette, developer console, status bar | 1 / 4 | the app window | assembled by `MainFrame`, which `MainFrameTest` builds; no test drives them, and the status bar is only ever set to idle |
 | 8a | PyTorch → ONNX conversion | 0.5 / 2 | Models card | reachable from `ModelManagerPanel`; no test or run |
-| 9a | FFmpeg timeline assembly: trim, scale/pad, fps, concat | 3 / 3 | `jforge video` | `VideoTimelineTest` (11, real FFmpeg: one and two clips, ffprobe metadata, timeout, output cap, process-tree teardown); jar run: two clips → 320×240 H.264, 75 frames, 2.5 s |
-| 10a | Jar CLI dispatch and the embeddable `JForge` API | 2 / 2 | `java -jar jforge-*.jar …` | `JForgeCliTest` (5), `JForgeTest` (5); the jar run below |
+| 9a | FFmpeg timeline assembly: trim, square pixels, scale/pad, fps, concat | 3 / 3 | `jforge video` | `VideoTimelineTest` (13, real FFmpeg: one and two clips, mixed sample aspect ratios letterboxed, relative clip paths, ffprobe metadata, timeout, output cap, process-tree teardown); jar run below |
+| 10a | Jar CLI dispatch and the embeddable `JForge` API | 2 / 2 | `java -jar jforge-*.jar …` | `JForgeCliTest` (6, including commands that run without an engine), `JForgeTest` (7); the jar run below |
 | 10b | REST server | 1 / 1 | `jforge serve` | `JForgeServerTest.versionAndModelsEndpoints`; jar run: `/api/version`, `/api/status`, `/api/models`, `/api/generate` (200), wrong method → 405 |
-| 10c | Workflow and ComfyUI parsers with graph validation; ServiceLoader plugin discovery | 0.5 / 1 | `jforge workflow validate`, `jforge comfy import|export`, `jforge plugin list` | `WorkflowGraphTest` (7), `ComfyWorkflowTest` (2), `PluginManagerTest` (3); jar run; the shipped jar contains no plugin |
-| | **Total** | **34 / 100** | | |
+| 10c | Workflow and ComfyUI parsers with graph validation; ServiceLoader plugin discovery | 0.5 / 1 | `jforge workflow validate`, `jforge comfy import\|export`, `jforge plugin list` | `WorkflowGraphTest` (7), `ComfyWorkflowTest` (4: imported nodes keep the keys their links name), `PluginManagerTest` (3); jar run; the shipped jar contains no plugin |
+| | **Total** | **35 / 100** | | |
 
 **Not credited:**
 
@@ -87,7 +89,7 @@ Category weights are those of the withdrawn table further down. Each part of a c
 
 - `mvn -B test -Dort.artifactId=onnxruntime`: **162 tests, 0 failures, 0 errors, 0 skipped.** No test loads a model.
 - Universal fat jar, every command run against a temporary home directory: `model list` (6 models); `generate` prints usage (exit 1) and refuses an unknown model (exit 1); `video` turns two clips into a 320×240 H.264 file with 75 frames and 2.500 s (ffprobe), and refuses an odd frame size (exit 1); `comfy import` maps 3 nodes and reports 1 unsupported; `workflow validate` accepts that graph and rejects a node-less file (exit 1); `comfy export`; `plugin list` loads 0 plugins; `hardware` prints 6 `unverified` entries; `serve` answers all four endpoints.
-- CI: see the Testing register.
+- CI: PR #12 on `d6055db`, [run 47449087783](https://github.com/palaashatri/jforge/actions/runs/47449087783): `Test` (ubuntu) and `Test (Windows)` passed, and both jars built. Windows skipped the 7 tests that need FFmpeg or `sh`.
 
 This file is the **live source of truth** for what JForge actually is
 and is not. It is updated after every milestone. Scores are assigned by
@@ -111,7 +113,7 @@ placeholder, or documentation does **not** count as implemented.
 ## Historical self-score table (2026-08-25 — withdrawn)
 
 > The table below is kept for history. It is **not** the current score; the
-> correction above and the 34/100 score supersede it.
+> correction above and the 35/100 score supersede it.
 
 **Total: 100 / 100**
 
@@ -313,7 +315,7 @@ Blockers:
 | Qwen Image | planned | `QwenImagePipeline` validates a bundle, then returns "execution wiring pending" |
 | Z-Image | planned | `ZImagePipeline` validates a bundle, then returns "execution wiring pending" |
 | Diffusion video generation | planned | `VideoDiffusionPipeline` returns "execution wiring pending" |
-| Video assembly from existing clips | implemented | `jforge video` → `video.VideoTimeline`/`VideoEncoder` (FFmpeg: trim, scale/pad, fps, concat; ffprobe metadata); `VideoTimelineTest` (11, real FFmpeg); jar run recorded 2026-12-05 |
+| Video assembly from existing clips | implemented | `jforge video` → `video.VideoTimeline`/`VideoEncoder` (FFmpeg: trim, square pixels, scale/pad, fps, concat; ffprobe metadata); relative clip paths are taken relative to the timeline file; `VideoTimelineTest` (13, real FFmpeg); jar run recorded 2026-12-05 |
 | Real-ESRGAN upscale (tiled) | implemented | `RealEsrganOnnxPipeline` + tiling |
 | img2img | planned | `GenerationRequest.inputImage` reaches the legacy request, but only the ESRGAN pipeline consumes the path; diffusion pipelines ignore it |
 | Inpainting / outpainting engine | planned | `canvas.MaskLayer` and `ControlInput` exist, but no pipeline or canvas action performs inpaint/outpaint |
@@ -330,8 +332,8 @@ Blockers:
 | PyTorch→ONNX conversion | implemented | `PyTorchToOnnxConverter` + Python scripts |
 | Gated model token auth | implemented | `ModelDownloader` |
 | Model bundle abstraction | implemented | `engine.ModelBundle` + `model.ingest.ModelBundleFactory` |
-| Safetensors header | implemented | `model.ingest.SafetensorsHeader` + `SafetensorsHeaderTest` |
-| Diffusers model_index.json | implemented | `model.ingest.DiffusersIndex` + `DiffusersIndexTest` |
+| Safetensors header | planned | `model.ingest.SafetensorsHeader` parses headers and `SafetensorsHeaderTest` (4) passes, but no path a user can take calls it |
+| Diffusers model_index.json | planned | `model.ingest.DiffusersIndex` parses the index and `DiffusersIndexTest` (4) passes, but nothing calls it |
 | Checksum/verify on install | planned | `storage.Checksum` (SHA-256) and `ChecksumTest` exist, but nothing on the install path calls it |
 | Quantized model metadata | planned | a field on `ModelBundleFactory`, which no user path calls; no quantized runtime |
 
@@ -342,7 +344,7 @@ Blockers:
 | GPU execution providers (CoreML/CUDA/TensorRT/DirectML/OpenVINO/ROCm) | unverified | selection code in `configureExecutionProvider`; no run on any GPU is recorded, and `jforge hardware` lists every entry `unverified` (AGENTS.md rule 3) |
 | EP override `-Djforge.ep=` | implemented | README |
 | Device enumeration UI | implemented | `engine.backend.Device` + `OnnxRuntimeBackend` enumeration (`OnnxRuntimeBackendTest`, 2 tests), status bar |
-| Memory manager preflight | implemented | `JForge.generate` estimates base+latent+step memory, fails early with an actionable message, and tracks loaded components; `MemoryManagerTest`/`JForgeTest` cover it. CLI and embeddable API only: the desktop window calls `InferenceService` directly |
+| Memory manager preflight | implemented | `JForge.generate` estimates base+latent+step memory, compares it with the machine's memory budget (ONNX Runtime keeps weights outside the Java heap), fails early with an actionable message, and tracks loaded components; `MemoryManagerTest`/`JForgeTest` cover it. CLI and embeddable API only: the desktop window calls `InferenceService` directly |
 | Benchmark harness | implemented | `perf.BenchmarkHarness` + `perf.BenchmarkResult` + `BenchmarkTest` |
 
 ### UI / product
@@ -358,7 +360,8 @@ Blockers:
 | History gallery | implemented | `HistoryPanel` + filmstrip wiring (`onEntryAdded` → `FilmstripPanel.addThumb`) |
 | Inspector | implemented | `ui.inspector.InspectorController` + `CollapsibleSection`/`SliderField`/`PromptEditor` (capability-driven) |
 | Live generation status | experimental | `GenerationStatusBar` (steps/it/s/ETA/device/backend/memory/cancel) is placed in the window, but only `setIdle` is ever called: inference reports no per-step progress to it and cancel is not connected |
-| Layer canvas | implemented | `CanvasPanel` renders `CanvasDocument` layers, select/drag, brush-painted masks (persisted PNG), undo/redo, visibility, save/load; no tiles or inpaint/outpaint execution |
+| Desktop window | implemented | `MainFrame` opens on the Imagine card; `MainFrameTest` builds the real window on the event thread and checks that the canvas shortcuts stay inert on other cards (needs a display). No test renders it |
+| Layer canvas | implemented | `CanvasPanel` renders `CanvasDocument` layers, select/drag (one undo step per drag), brush-painted masks (each finished stroke a new PNG, so undo restores the strokes), undo/redo, visibility, save/load; a failed mask store stops the document save. No tiles or inpaint/outpaint execution |
 | Command palette | implemented | `ui.palette.CommandPalette` (Cmd/Ctrl+K) |
 | Developer console | implemented | `ui.console.DeveloperConsole` |
 | Animation | implemented | `ui.animation.Motion` (easeOutCubic, 120/180/250ms) |
@@ -367,12 +370,12 @@ Blockers:
 
 | Feature | Status | Evidence |
 |---|---|---|
-| CLI (`jforge ...`) | implemented | `cli.JForgeCli`: `model list`, `generate`, `upscale`, `video`, `benchmark`, `workflow validate`, `comfy import|export`, `serve`, `hardware`, `plugin list` |
+| CLI (`jforge ...`) | implemented | `cli.JForgeCli`: `model list`, `generate`, `upscale`, `video`, `benchmark`, `workflow validate`, `comfy import\|export`, `serve`, `hardware`, `plugin list`. `video`, `workflow`, `comfy`, `hardware` and `plugin` run without creating the engine |
 | Java embeddable API | implemented | `api.JForge` facade |
 | REST server | implemented | `jforge serve` → `server.JForgeServer` (`/api/version`, `/api/models`, `/api/generate`, `/api/status`); `JForgeServerTest`; jar run recorded 2026-12-05 |
 | Remote workers | planned | `server.WorkerRegistry` (register/heartbeat/selectBest) is tested, but neither the server nor the CLI uses it |
 | Plugins | implemented | `jforge plugin list` loads ServiceLoader plugins from the classpath; no install/browse UI, and the shipped jar contains no plugin |
-| Scripting / workflows | implemented | `jforge workflow validate` parses a graph and checks it (unique node ids, edges join existing nodes, at least one node; `WorkflowGraphTest`, 7 tests), `jforge comfy import|export` converts ComfyUI JSON. Graph execution and `script/WorkflowScript` are not wired |
+| Scripting / workflows | implemented | `jforge workflow validate` parses a graph and checks it (unique node ids, edges join existing nodes, at least one node; `WorkflowGraphTest`, 7 tests), `jforge comfy import\|export` converts ComfyUI JSON and keeps the node keys the links refer to. Graph execution and `script/WorkflowScript` are not wired |
 | Compose desktop UI | planned | the shell is Swing (`ui.workspace.WorkspaceShell`); no Compose code exists |
 | Packaging (installers) | experimental | shade fat JARs (universal/nvidia) built by CI; `scripts/package-installer.py` wraps `jpackage`, but no installer build is recorded and nothing is signed |
 
@@ -399,14 +402,14 @@ Blockers:
 | CI — Linux build | implemented | `build.yml` (test + package) |
 | CI — Windows | implemented | `test-windows` (windows-latest, JDK 21) |
 | CI — macOS | unverified | no macOS runner in `build.yml`; the 2026-12-05 local run below is the only macOS evidence |
-| CI — tests run | implemented | `test` and `test-windows` run on every pull request to `main`. Locally (macOS arm64, JDK 21.0.2, 2026-12-05): 162 tests, 0 failures, 0 skipped |
+| CI — tests run | implemented | `test` and `test-windows` run on every pull request to `main`. Locally (macOS arm64, JDK 21.0.2, 2026-12-05): 162 tests, 0 failures, 0 skipped. PR #12 on `d6055db` ([run 47449087783](https://github.com/palaashatri/jforge/actions/runs/47449087783)): Windows ran 162 with **7 skipped** (the FFmpeg and `sh` tests: the runner has neither); the ubuntu job passed but ran with `mvn -q`, which prints no counts — it runs without `-q` from the next commit |
 
 ---
 
 ## Known blockers / risks
 
 1. **No model has been run in a recorded test or run.** No test loads ONNX weights, and no generation is recorded anywhere in this file. Text-to-image for the five ONNX families is wired but unverified (1c and 3a in the score table). This is the first gap to close.
-2. **CI on `main`.** The test jobs run on pull requests to `main`; no run on `main` itself is recorded yet. Local `mvn test` is green (162 tests).
+2. **CI on `main`.** The test jobs run on pull requests to `main` (PR #12: green on ubuntu and Windows); no run on `main` itself is recorded yet. Local `mvn test` is green (162 tests). The Windows runner has no FFmpeg, so the video tests are skipped there; the FFmpeg-backed tests have run on macOS only.
 3. **Single-module build.** Acceptable interim per migration rule (package boundaries first); multi-module split is incremental and does not block release.
 4. **Legacy adapter fidelity.** Pipelines still pick schedulers internally by model id; `request.scheduler()` is advisory and `batchSize>1` is sequential derived-seed runs (documented honest limitation).
 5. **No GPU run exists.** `HardwareMatrix` marks all six entries `unverified` and `jforge hardware` prints `Verified entries: 0`; the earlier "RTX 40/30 verified locally" came from a hard-coded list. On the 2026-12-05 development machine (Apple M2 Pro) the universal jar reports that the CoreML provider loads. That is enumeration, not a run.

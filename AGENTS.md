@@ -9,23 +9,24 @@ The long-term product brief ("competitive with Draw Things") is [`docs/PRODUCT_G
 What is real and wired into the app:
 - Per-architecture pipelines (`inference/Sd15OnnxPipeline`, `SdTurbo…`, `SdxlBase…`, `SdxlTurbo…`, `Sd3OnnxPipeline`, `RealEsrganOnnxPipeline`) behind `GenericOnnxService` (now ~600 lines), shared scheduler math with golden tests, deterministic seeds, typed `GenerationRequest`.
 - `api/JForge` facade, `cli/JForgeCli`, the workspace UI (`ui/workspace`, design tokens, command palette, status bar) and the layer canvas.
-- CI runs `mvn test` on Linux and Windows (162 tests) and builds the universal and NVIDIA jars.
+- `hardware/HardwareMatrix`: every GPU is `unverified` because no hardware run exists; `jforge hardware` prints that table.
+- CI runs `mvn test` on Linux (under Xvfb) and Windows and builds the universal and NVIDIA jars. The suite has 180 tests locally; the Windows runner skips the 7 that need FFmpeg or `sh`.
+- `TRUTH.md` scores 35/100 with a per-point table; the old 100/100 table is historical (see the correction at the top of `TRUTH.md`).
 
 What is real but unverified: **no test or recorded run loads a model**, so text-to-image and upscaling are wired without proof of output; no GPU execution provider has been run.
 
 What exists only as unwired scaffolding — **no code outside its own package uses it**:
 - `lora/`, `control/` (ControlNet), `training/`, `script/`, `model/ingest` (safetensors and Diffusers parsers), `server/WorkerRegistry`, `storage/Checksum`.
 - `FluxPipeline`, `QwenImagePipeline`, `ZImagePipeline` and `VideoDiffusionPipeline` load a bundle and then return "execution wiring pending".
-- `hardware/HardwareMatrix` labels every GPU `unverified` (no hardware run exists); `jforge hardware` prints that evidence table.
-- `TRUTH.md` scores 34/100 with a per-point table; the old 100/100 table is historical (see the correction at the top of `TRUTH.md`).
 
 Reachable now:
-- `java -jar jforge-*.jar <args>` dispatches to `JForgeCli`; no arguments still opens the GUI.
-- The layered canvas is a real workspace card: add image layers, select/drag, brush-paint persisted mask layers, undo/redo, delete, visibility, and save/load `.jforge` documents.
-- `VideoEncoder` trims, scales, pads and concatenates clips through FFmpeg; `jforge video` writes a real MP4. Tool processes are drained on a reader thread under a real timeout and torn down with their children.
-- `jforge serve`, `benchmark`, `workflow validate`, `comfy import|export`, `plugin list` and `hardware` expose the server, benchmark harness, workflow/Comfy parsers, ServiceLoader plugins and hardware ledger from the CLI. `workflow validate` checks unique node ids, edges that join existing nodes, and a non-empty graph.
+- `java -jar jforge-*.jar <args>` dispatches to `JForgeCli`; no arguments still opens the GUI. `MainFrameTest` builds the real window on every test run.
+- The layered canvas is a real workspace card: add image layers, select/drag (a drag is one undo step), brush-paint mask layers (each finished stroke is its own PNG, so undo brings the earlier strokes back), undo/redo, delete, visibility, and save/load `.jforge` documents. The canvas shortcuts act only while the canvas is on screen.
+- `VideoEncoder` trims, converts to square pixels, scales, pads and concatenates clips through FFmpeg; `jforge video` writes a real MP4. Relative clip paths are taken relative to the timeline file. Tool processes are drained on a reader thread under a real timeout and torn down with their children.
+- `jforge video`, `workflow validate`, `comfy import|export`, `plugin list` and `hardware` need no engine. `serve`, `benchmark`, `generate`, `upscale` and `model list` create one. `workflow validate` checks unique node ids, edges that join existing nodes, and a non-empty graph; `comfy import` keeps the ComfyUI node keys, which the links between nodes refer to.
 - GPU Maven profiles are opt-in (`-Pgpu-windows` / `-Pgpu-linux`).
-- `JForge.generate` runs a `MemoryManager` preflight and fails early when the estimated model + latent + step memory exceeds the heap. This covers the CLI and the embeddable API only: the desktop window calls `InferenceService` directly.
+- `JForge.generate` runs a `MemoryManager` preflight against the machine's memory budget, because ONNX Runtime keeps weights outside the Java heap, and fails early when the estimate exceeds it. This covers the CLI and the embeddable API only: the desktop window calls `InferenceService` directly.
+- `SecurityAudit.isSafePath` resolves symbolic links: a link inside the models directory cannot lead a download out of it.
 
 ## Commands
 
@@ -38,6 +39,8 @@ mvn clean package -DskipTests -Dort.artifactId=onnxruntime   # CPU (+ CoreML on 
 mvn clean package -DskipTests -Dort.artifactId=onnxruntime_gpu -Djar.classifier=-nvidia   # CUDA/TensorRT fat jar
 java -cp target/jforge-*.jar atri.palaash.jforge.cli.JForgeCli model list   # headless CLI (also: java -jar … model list)
 ```
+
+`MainFrameTest` builds the real window and needs a display. On a headless machine run it as `xvfb-run -a mvn -B test -Dort.artifactId=onnxruntime` (what CI does on Linux); without a display the test is skipped, not failed.
 
 Force an execution provider with `-Djforge.ep=cpu|coreml|cuda|tensorrt|directml|openvino|rocm`.
 
@@ -70,4 +73,5 @@ Force an execution provider with `-Djforge.ep=cpu|coreml|cuda|tensorrt|directml|
 
 - Branch and open a PR unless the owner explicitly asks for a direct push to `main`.
 - `mvn -B test -Dort.artifactId=onnxruntime` passes; if you touched inference, the app generates one image with a small model (SD Turbo) and you say so in the PR.
+- If you touched `ui/`, `MainFrameTest` has to have run, not been skipped: the window once failed to construct on a branch whose whole suite was green.
 - README describes only what works on `main`.

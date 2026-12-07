@@ -8,8 +8,9 @@ upscaling through ONNX Runtime with automatic GPU execution-provider
 selection (CoreML, CUDA, TensorRT, DirectML, OpenVINO, ROCm).
 
 > Status: **the engine, workspace shell, layer canvas, FFmpeg video assembly
-> and the headless CLI work; the ledger stands at 34/100.** No model has been
-> run in a recorded test or run, and no GPU provider has been exercised. See
+> and the headless CLI work; the ledger stands at 35/100 with a per-point
+> table.** No model has been run in a recorded test or run, and no GPU provider
+> has been exercised. See
 > [TRUTH.md](TRUTH.md) (score table and blockers first),
 > [docs/PRODUCT_GOAL.txt](docs/PRODUCT_GOAL.txt) for the end-state product brief, and
 > [AGENTS.md](AGENTS.md) for contributor instructions. This README
@@ -76,7 +77,8 @@ java -jar jforge-universal.jar generate --model sd_v15_onnx --prompt "a cat" --s
 # upscale an image
 java -jar jforge-universal.jar upscale --model realesrgan --image photo.png
 
-# assemble a video timeline (needs ffmpeg on PATH or JFORGE_FFMPEG)
+# assemble a video timeline (needs ffmpeg on PATH or JFORGE_FFMPEG);
+# a relative clip path in the timeline is taken relative to the timeline file
 java -jar jforge-universal.jar video --timeline scene.json --out clip.mp4 --width 512 --height 512 --fps 30
 
 # benchmark a model
@@ -173,12 +175,13 @@ mvn clean compile exec:java
 mvn -B test -Dort.artifactId=onnxruntime
 ```
 
-The suite (162 tests) covers the typed request API, scheduler math —
+The suite (180 tests) covers the typed request API, scheduler math —
 including hand-computed golden values for every schedule and step
 formula — CLIP/T5 tokenizers against real fixtures, the legacy engine
-bridge, CLI argument parsing, canvas editing, video encoding with a real
-FFmpeg, workflow validation, and manifest round-tripping. No test loads a
-model.
+bridge, CLI argument parsing, the desktop window being built, canvas
+editing, video encoding with a real FFmpeg, workflow validation, and manifest
+round-tripping. No test loads a model. `MainFrameTest` needs a display and is
+skipped on a headless machine; CI runs it under Xvfb.
 
 ### Build an installer
 
@@ -187,9 +190,12 @@ mvn clean package -DskipTests -Dort.artifactId=onnxruntime
 python scripts/package-installer.py --jar target/jforge-1.0.0-SNAPSHOT.jar --version 1.0.0 --dest dist
 ```
 
-This produces an app-image ZIP plus the host installer type (MSI/DMG/DEB)
-when `jpackage` is available. No installer build has been recorded yet, and
-installers are **unsigned**; signing secrets are not part of this repository.
+This produces an app-image ZIP, plus the host installer type (MSI/DMG/DEB)
+when `jpackage` succeeds. Native installer creation is best effort: when it
+fails the script still exits 0 with only the ZIP, so check `dist/` for the
+native package (or pass `--require-native` to make a missing installer a
+failure). No installer build has been recorded yet, and installers are
+**unsigned**; signing secrets are not part of this repository.
 
 ## CI / CD
 
