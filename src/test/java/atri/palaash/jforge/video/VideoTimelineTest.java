@@ -187,14 +187,17 @@ class VideoTimelineTest {
     }
 
     @Test void relativeClipPathsResolveAgainstTheTimelineFile(@TempDir Path tmp) throws Exception {
-        Path clip = makeTestClip(tmp.resolve("clips").resolve("a.mp4"), "green");
         Path scene = tmp.resolve("scene.json");
         Files.writeString(scene, "{\"clips\": [{\"id\": \"c1\", \"sourcePath\": \"clips/a.mp4\", "
                 + "\"startSec\": 0, \"durationSec\": 1.0, \"fps\": 30}]}");
 
         VideoTimeline timeline = VideoTimeline.loadFrom(scene);
 
-        assertEquals(clip.toAbsolutePath().toString(), timeline.clips().get(0).sourcePath());
+        assertEquals(tmp.resolve("clips").resolve("a.mp4").toAbsolutePath().toString(),
+                timeline.clips().get(0).sourcePath(), "a relative path is taken relative to the timeline file");
+
+        assumeTrue(VideoEncoder.available(), "ffmpeg not installed");
+        makeTestClip(tmp.resolve("clips").resolve("a.mp4"), "green");
         Path out = tmp.resolve("out.mp4");
         VideoEncoder.encode(timeline, new VideoEncoder.EncodeRequest(out, "h264", 320, 240, 30, 1000));
         assertTrue(Files.size(out) > 100, "the clip is found wherever the command is run from");
