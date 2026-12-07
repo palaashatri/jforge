@@ -96,6 +96,8 @@ public class MainFrame extends JFrame {
     /* Sidebar lists */
     private JList<String> workflowList;
     private JList<String> managementList;
+    /** The card on screen; the canvas shortcuts only act while it is the canvas. */
+    private String currentCard;
 
     /* GPU state (shared across panels via supplier) */
     private boolean gpuEnabled = true;
@@ -129,7 +131,7 @@ public class MainFrame extends JFrame {
         setLocationRelativeTo(null);
 
         this.goToModels = () -> {
-            if (managementList != null) switchToCard(CARD_MODELS, managementList, 0);
+            if (managementList != null) showCard(CARD_MODELS);
         };
 
         /* ── Create only the initially-visible panel ───────────── */
@@ -169,8 +171,6 @@ public class MainFrame extends JFrame {
                 syncInspectorToCard(managementList.getSelectedValue());
             }
         });
-
-        workflowList.setSelectedIndex(1);
 
         /* ── Status bar (created before workspace so lambda can capture it) ─ */
         statusBarLabel = new JLabel(detectEpInfo());
@@ -238,6 +238,10 @@ public class MainFrame extends JFrame {
         developerConsole = new DeveloperConsole();
         developerConsole.setVisible(false);
         developerConsole.log("INFO", "JForge workspace initialized — EP: " + detectEpInfo());
+
+        /* Show Imagine first. Selecting fires the listener above, which needs
+         * the workspace shell, so this has to come after the shell exists. */
+        workflowList.setSelectedIndex(1);
 
         /* ── Root assembly — workspace anatomy ────────────────────── */
         JPanel root = new JPanel(new BorderLayout());
@@ -376,24 +380,24 @@ public class MainFrame extends JFrame {
 
         JMenuItem showImagine = new JMenuItem("Imagine");
         showImagine.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_1, menuMask));
-        showImagine.addActionListener(e -> switchToCard(CARD_GENERATE, workflowList, 1));
+        showImagine.addActionListener(e -> showCard(CARD_GENERATE));
         viewMenu.add(showImagine);
 
         JMenuItem showEnhance = new JMenuItem("Enhance");
         showEnhance.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_2, menuMask));
-        showEnhance.addActionListener(e -> switchToCard(CARD_UPSCALE, workflowList, 2));
+        showEnhance.addActionListener(e -> showCard(CARD_UPSCALE));
         viewMenu.add(showEnhance);
 
         JMenuItem showCanvas = new JMenuItem("Canvas");
         showCanvas.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_0, menuMask));
-        showCanvas.addActionListener(e -> switchToCard(CARD_CANVAS, workflowList, 0));
+        showCanvas.addActionListener(e -> showCard(CARD_CANVAS));
         viewMenu.add(showCanvas);
 
         viewMenu.addSeparator();
 
         JMenuItem showModels = new JMenuItem("Models");
         showModels.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_M, menuMask));
-        showModels.addActionListener(e -> switchToCard(CARD_MODELS, managementList, 0));
+        showModels.addActionListener(e -> showCard(CARD_MODELS));
         viewMenu.add(showModels);
 
         viewMenu.addSeparator();
@@ -456,6 +460,31 @@ public class MainFrame extends JFrame {
         if (targetList != workflowList) workflowList.clearSelection();
         if (targetList != managementList) managementList.clearSelection();
         targetList.setSelectedIndex(index);
+        currentCard = card;
+    }
+
+    /** The card on screen: Canvas, Imagine, Enhance or Models. */
+    String currentCard() { return currentCard; }
+
+    /** Shows a card the way the menu, the palette and the sidebar do. */
+    void showCard(String card) {
+        switch (card) {
+            case CARD_CANVAS -> switchToCard(CARD_CANVAS, workflowList, 0);
+            case CARD_GENERATE -> switchToCard(CARD_GENERATE, workflowList, 1);
+            case CARD_UPSCALE -> switchToCard(CARD_UPSCALE, workflowList, 2);
+            case CARD_MODELS -> switchToCard(CARD_MODELS, managementList, 0);
+            default -> throw new IllegalArgumentException("Unknown card: " + card);
+        }
+    }
+
+    CanvasPanel canvas() { return workspaceShell.getCanvas(); }
+
+    /** What the canvas shortcuts run: nothing unless the canvas is the card on screen. */
+    void runCanvasShortcut(Runnable action) {
+        if (CARD_CANVAS.equals(currentCard)) {
+            action.run();
+            workspaceShell.getCanvas().requestFocusInWindow();
+        }
     }
 
     private JPanel buildLegacySidebar() {
@@ -521,10 +550,10 @@ public class MainFrame extends JFrame {
 
     private void showCommandPalette() {
         java.util.List<CommandPalette.Command> cmds = java.util.List.of(
-                new CommandPalette.Command("view.canvas", "Go to Canvas", "Layered canvas editor", () -> switchToCard(CARD_CANVAS, workflowList, 0)),
-                new CommandPalette.Command("view.imagine", "Go to Imagine", "Text-to-image generation", () -> switchToCard(CARD_GENERATE, workflowList, 1)),
-                new CommandPalette.Command("view.enhance", "Go to Enhance", "Image upscaling", () -> switchToCard(CARD_UPSCALE, workflowList, 2)),
-                new CommandPalette.Command("view.models", "Go to Models", "Model manager", () -> switchToCard(CARD_MODELS, managementList, 0)),
+                new CommandPalette.Command("view.canvas", "Go to Canvas", "Layered canvas editor", () -> showCard(CARD_CANVAS)),
+                new CommandPalette.Command("view.imagine", "Go to Imagine", "Text-to-image generation", () -> showCard(CARD_GENERATE)),
+                new CommandPalette.Command("view.enhance", "Go to Enhance", "Image upscaling", () -> showCard(CARD_UPSCALE)),
+                new CommandPalette.Command("view.models", "Go to Models", "Model manager", () -> showCard(CARD_MODELS)),
                 new CommandPalette.Command("view.toggleDark", "Toggle Dark Mode", "Switch theme", () -> { NativeLookAndFeel.toggleDarkMode(); repaintAll(); }),
                 new CommandPalette.Command("view.devConsole", "Toggle Developer Console", "Show/hide logs", this::toggleDeveloperConsole),
                 new CommandPalette.Command("canvas.fit", "Fit Canvas", "Reset zoom and pan", () -> workspaceShell.getCanvas().fitToView()),
@@ -563,8 +592,9 @@ public class MainFrame extends JFrame {
         getRootPane().getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW).put(stroke, key);
         getRootPane().getActionMap().put(key, new AbstractAction() {
             @Override public void actionPerformed(ActionEvent e) {
-                action.run();
-                workspaceShell.getCanvas().requestFocusInWindow();
+                // WHEN_IN_FOCUSED_WINDOW is window-wide: without the guard these
+                // would edit the canvas while another card is on screen.
+                runCanvasShortcut(action);
             }
         });
     }

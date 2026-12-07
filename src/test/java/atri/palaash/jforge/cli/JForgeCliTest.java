@@ -58,4 +58,19 @@ class JForgeCliTest {
         assertEquals(1024, request.width());
         assertEquals(768, request.height());
     }
+
+    @Test
+    void commandsThatNeedNoEngineRunWithoutAModelDirectory(@TempDir Path tempDir) throws Exception {
+        Path blocker = tempDir.resolve("not-a-directory");
+        Files.writeString(blocker, "a file where the home directory should be");
+        String realHome = System.getProperty("user.home");
+        System.setProperty("user.home", blocker.resolve("home").toString());
+        try {
+            assertEquals(0, new JForgeCli().run(new String[]{"hardware"}), "hardware needs no engine");
+            assertEquals(1, new JForgeCli().run(new String[]{"model", "list"}),
+                    "a command that needs the engine reports the failure instead of throwing");
+        } finally {
+            System.setProperty("user.home", realHome);
+        }
+    }
 }

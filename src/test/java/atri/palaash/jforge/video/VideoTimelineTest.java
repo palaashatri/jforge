@@ -3,9 +3,12 @@ package atri.palaash.jforge.video;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -40,7 +43,8 @@ class VideoTimelineTest {
         VideoTimeline loaded = VideoTimeline.loadFrom(file);
         assertEquals(2, loaded.clipCount());
         assertEquals(3.5, loaded.durationSec(), 1e-9);
-        assertEquals("b.mp4", loaded.clips().get(1).sourcePath());
+        assertEquals(file.toAbsolutePath().getParent().resolve("b.mp4").toString(),
+                loaded.clips().get(1).sourcePath(), "a relative source path is taken relative to the timeline file");
         assertEquals(30, loaded.clips().get(1).fps());
     }
 
@@ -128,9 +132,11 @@ class VideoTimelineTest {
     @Test void commandTakesAStalledToolsChildrenDownToo(@TempDir Path tmp) throws Exception {
         assumeFalse(isWindows(), "uses sh");
         Path pidFile = tmp.resolve("child.pid");
-        String script = "sleep 60 & echo $! > " + pidFile + "; wait";
+        // The pid file is a positional argument: the shell quotes it, so a path with spaces works.
+        String script = "sleep 60 & echo $! > \"$1\"; wait";
 
-        assertThrows(IOException.class, () -> VideoEncoder.runCommand(List.of("sh", "-c", script), 1, "wrapper"));
+        assertThrows(IOException.class, () -> VideoEncoder.runCommand(
+                List.of("sh", "-c", script, "sh", pidFile.toString()), 1, "wrapper"));
 
         long child = childPid(pidFile);
         assertTrue(diesWithin(child, 10), "the wrapper's child " + child + " outlived the timeout");
@@ -155,6 +161,58 @@ class VideoTimelineTest {
 
         assertEquals(3, result.exitCode());
         assertEquals("out\nerr", result.output());
+    }
+
+    @Test void encodesClipsWithDifferentSampleAspectRatios(@TempDir Path tmp) throws Exception {
+        assumeTrue(VideoEncoder.available(), "ffmpeg not installed");
+        Path square = makeTestClip(tmp.resolve("square.mp4"), "red");
+        // Same 320x240 frames, but twice as wide on screen.
+        Path wide = makeTestClip(tmp.resolve("wide.mp4"), "blue", "setsar=2/1");
+        VideoTimeline tl = new VideoTimeline();
+        tl.addClip(new VideoTimeline.Clip("a", square.toString(), 0, 1.0, 30));
+        tl.addClip(new VideoTimeline.Clip("b", wide.toString(), 0, 1.0, 30));
+
+        Path out = tmp.resolve("out.mp4");
+        VideoEncoder.encode(tl, new VideoEncoder.EncodeRequest(out, "h264", 320, 240, 30, 1000));
+
+        assertTrue(Files.size(out) > 100, "concat used to refuse clips whose sample aspect ratios differ");
+        if (VideoEncoder.probeAvailable()) {
+            Map<String, Object> probe = VideoEncoder.probe(out);
+            assertEquals(320, probe.get("width"));
+            assertEquals(240, probe.get("height"));
+        }
+        BufferedImage frame = frameAt(out, 1.5, tmp.resolve("frame.png"));
+        assertTrue(isDark(frame.getRGB(160, 20)), "the wide clip is letterboxed, not squeezed to fill the height");
+        assertTrue(isBlue(frame.getRGB(160, 120)), "the wide clip keeps its picture in the middle");
+    }
+
+    @Test void relativeClipPathsResolveAgainstTheTimelineFile(@TempDir Path tmp) throws Exception {
+        Path clip = makeTestClip(tmp.resolve("clips").resolve("a.mp4"), "green");
+        Path scene = tmp.resolve("scene.json");
+        Files.writeString(scene, "{\"clips\": [{\"id\": \"c1\", \"sourcePath\": \"clips/a.mp4\", "
+                + "\"startSec\": 0, \"durationSec\": 1.0, \"fps\": 30}]}");
+
+        VideoTimeline timeline = VideoTimeline.loadFrom(scene);
+
+        assertEquals(clip.toAbsolutePath().toString(), timeline.clips().get(0).sourcePath());
+        Path out = tmp.resolve("out.mp4");
+        VideoEncoder.encode(timeline, new VideoEncoder.EncodeRequest(out, "h264", 320, 240, 30, 1000));
+        assertTrue(Files.size(out) > 100, "the clip is found wherever the command is run from");
+    }
+
+    private static boolean isDark(int rgb) {
+        return (rgb >> 16 & 0xFF) < 40 && (rgb >> 8 & 0xFF) < 40 && (rgb & 0xFF) < 40;
+    }
+
+    private static boolean isBlue(int rgb) {
+        return (rgb & 0xFF) > 150 && (rgb >> 16 & 0xFF) < 80;
+    }
+
+    private static BufferedImage frameAt(Path video, double seconds, Path png) throws IOException {
+        run(List.of(VideoEncoder.ffmpegBinary(), "-y", "-hide_banner", "-loglevel", "error",
+                "-ss", String.format(Locale.ROOT, "%.2f", seconds), "-i", video.toString(),
+                "-frames:v", "1", png.toString()), 120);
+        return ImageIO.read(png.toFile());
     }
 
     private static boolean isWindows() {
@@ -188,18 +246,31 @@ class VideoTimelineTest {
     }
 
     private static Path makeTestClip(Path out, String color) throws IOException {
+        return makeTestClip(out, color, null);
+    }
+
+    private static Path makeTestClip(Path out, String color, String videoFilter) throws IOException {
         Path parent = out.getParent();
         if (parent != null) {
             Files.createDirectories(parent);
         }
-        VideoEncoder.CommandResult result = VideoEncoder.runCommand(List.of(
-                        VideoEncoder.ffmpegBinary(), "-y", "-hide_banner", "-loglevel", "error",
-                        "-f", "lavfi", "-i", "color=c=" + color + ":s=320x240:d=2:r=30",
-                        "-c:v", "libx264", "-pix_fmt", "yuv420p", out.toString()),
-                120, "ffmpeg (test clip)");
-        if (!result.ok()) {
-            throw new IOException("could not build test clip: " + result.output());
+        List<String> command = new ArrayList<>(List.of(
+                VideoEncoder.ffmpegBinary(), "-y", "-hide_banner", "-loglevel", "error",
+                "-f", "lavfi", "-i", "color=c=" + color + ":s=320x240:d=2:r=30"));
+        if (videoFilter != null) {
+            command.add("-vf");
+            command.add(videoFilter);
         }
+        command.addAll(List.of("-c:v", "libx264", "-pix_fmt", "yuv420p", out.toString()));
+        run(command, 120);
         return out;
+    }
+
+    private static void run(List<String> command, long timeoutSeconds) throws IOException {
+        VideoEncoder.CommandResult result =
+                VideoEncoder.runCommand(command, timeoutSeconds, "ffmpeg (test clip)");
+        if (!result.ok()) {
+            throw new IOException("ffmpeg failed (" + result.exitCode() + "): " + result.output());
+        }
     }
 }

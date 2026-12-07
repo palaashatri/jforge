@@ -21,7 +21,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
-import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.logging.Logger;
 
@@ -39,7 +38,8 @@ import java.util.logging.Logger;
  */
 public final class JForgeCli {
 
-    private JForgeCli() {
+    /** Not private: the tests run commands through {@link #run}. */
+    JForgeCli() {
     }
 
     public static void main(String[] args) {
@@ -53,37 +53,44 @@ public final class JForgeCli {
             return 1;
         }
         String command = args[0];
+        String[] rest = Arrays.copyOfRange(args, 1, args.length);
+        // These need no engine, so they must not depend on its model directory being creatable.
+        switch (command) {
+            case "video" -> {
+                return video(rest);
+            }
+            case "workflow" -> {
+                return workflow(rest);
+            }
+            case "comfy" -> {
+                return comfy(rest);
+            }
+            case "hardware" -> {
+                return hardware();
+            }
+            case "plugin" -> {
+                return plugin(rest);
+            }
+            default -> {
+                // An engine command, or an unknown one: handled below.
+            }
+        }
         try (JForge forge = JForge.create()) {
             switch (command) {
                 case "model" -> {
-                    return model(forge, Arrays.copyOfRange(args, 1, args.length));
+                    return model(forge, rest);
                 }
                 case "generate" -> {
-                    return generate(forge, Arrays.copyOfRange(args, 1, args.length));
+                    return generate(forge, rest);
                 }
                 case "upscale" -> {
-                    return upscale(forge, Arrays.copyOfRange(args, 1, args.length));
-                }
-                case "video" -> {
-                    return video(Arrays.copyOfRange(args, 1, args.length));
+                    return upscale(forge, rest);
                 }
                 case "benchmark" -> {
-                    return benchmark(forge, Arrays.copyOfRange(args, 1, args.length));
-                }
-                case "workflow" -> {
-                    return workflow(Arrays.copyOfRange(args, 1, args.length));
-                }
-                case "comfy" -> {
-                    return comfy(Arrays.copyOfRange(args, 1, args.length));
+                    return benchmark(forge, rest);
                 }
                 case "serve" -> {
-                    return serve(forge, Arrays.copyOfRange(args, 1, args.length));
-                }
-                case "hardware" -> {
-                    return hardware();
-                }
-                case "plugin" -> {
-                    return plugin(Arrays.copyOfRange(args, 1, args.length));
+                    return serve(forge, rest);
                 }
                 default -> {
                     System.out.println("Unknown command: " + command);
@@ -210,23 +217,28 @@ public final class JForgeCli {
             System.out.println("[jforge] FFmpeg is required for video encoding. Install ffmpeg or set JFORGE_FFMPEG.");
             return 1;
         }
+        VideoEncoder.EncodeRequest request = new VideoEncoder.EncodeRequest(
+                Path.of(out),
+                value(args, "codec", "h264"),
+                intValue(args, "width", 512),
+                intValue(args, "height", 512),
+                intValue(args, "fps", 30),
+                intValue(args, "bitrate", 4000));
         try {
-            VideoTimeline timeline = VideoTimeline.loadFrom(timelineFile);
-            VideoEncoder.EncodeRequest request = new VideoEncoder.EncodeRequest(
-                    Path.of(out),
-                    value(args, "codec", "h264"),
-                    intValue(args, "width", 512),
-                    intValue(args, "height", 512),
-                    intValue(args, "fps", 30),
-                    intValue(args, "bitrate", 4000));
-            VideoEncoder.encode(timeline, request);
-            Map<String, Object> info = VideoEncoder.probe(request.outputPath());
-            System.out.println("[jforge] Wrote " + request.outputPath() + " " + info);
-            return 0;
+            VideoEncoder.encode(VideoTimeline.loadFrom(timelineFile), request);
         } catch (Exception e) {
             System.out.println("[jforge] Video encode failed: " + e.getMessage());
             return 1;
         }
+        // The file is complete now. Unreadable metadata is reported, but it must
+        // not turn a successful encode into a failure a script would retry.
+        System.out.println("[jforge] Wrote " + request.outputPath());
+        try {
+            System.out.println("[jforge] Metadata " + VideoEncoder.probe(request.outputPath()));
+        } catch (IOException e) {
+            System.out.println("[jforge] Could not read the video's metadata: " + e.getMessage());
+        }
+        return 0;
     }
 
     private int benchmark(JForge forge, String[] args) {

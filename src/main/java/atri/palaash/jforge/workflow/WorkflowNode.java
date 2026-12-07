@@ -2,6 +2,8 @@ package atri.palaash.jforge.workflow;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
 
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
 
@@ -16,8 +18,9 @@ public record WorkflowNode(
         if (type == null || type.isBlank()) throw new IllegalArgumentException("node type required");
         if (inputs == null) inputs = Map.of();
         if (outputs == null) outputs = Map.of();
-        inputs = Map.copyOf(inputs);
-        outputs = Map.copyOf(outputs);
+        // Map.copyOf would reject the null an optional ComfyUI input carries.
+        inputs = Collections.unmodifiableMap(new HashMap<>(inputs));
+        outputs = Collections.unmodifiableMap(new HashMap<>(outputs));
     }
 
     public static WorkflowNode of(String type, Map<String, Object> inputs) {

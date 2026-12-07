@@ -32,15 +32,30 @@ public final class VideoTimeline {
         MAPPER.writeValue(file.toFile(), new Persisted(List.copyOf(clips)));
     }
 
+    /**
+     * Loads a timeline. A clip's {@code sourcePath} may be relative: it is then
+     * taken relative to the timeline file, so the same file works from any
+     * working directory.
+     */
     public static VideoTimeline loadFrom(Path file) throws IOException {
         Persisted persisted = MAPPER.readValue(file.toFile(), Persisted.class);
         VideoTimeline timeline = new VideoTimeline();
         if (persisted.clips() != null) {
+            Path base = file.toAbsolutePath().getParent();
             for (Clip clip : persisted.clips()) {
-                timeline.addClip(clip);
+                timeline.addClip(againstTimeline(clip, base));
             }
         }
         return timeline;
+    }
+
+    private static Clip againstTimeline(Clip clip, Path base) {
+        String path = clip.sourcePath();
+        if (path == null || path.isBlank() || Path.of(path).isAbsolute()) {
+            return clip;
+        }
+        return new Clip(clip.id(), base.resolve(path).normalize().toString(),
+                clip.startSec(), clip.durationSec(), clip.fps());
     }
 
     public record Persisted(List<Clip> clips) {}

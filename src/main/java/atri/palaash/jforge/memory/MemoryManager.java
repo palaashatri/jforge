@@ -30,10 +30,14 @@ public final class MemoryManager {
         long total = baseBytes + batch + steps;
         if (mode == MemoryMode.LOW) total = (long)(total * 0.7);
         if (mode == MemoryMode.PERFORMANCE) total = (long)(total * 1.3);
-        String breakdown = String.format("base=%d MB + latents=%d + steps=%d (mode=%s)",
-                baseBytes / (1024 * 1024), batch, steps, mode);
+        long mb = 1024 * 1024;
+        String breakdown = String.format("base=%d MB + latents=%d MB + steps=%d MB (mode=%s)",
+                baseBytes / mb, batch / mb, steps / mb, mode);
         return MemoryEstimate.of(total, breakdown);
     }
+
+    /** The memory an estimate has to fit in: model weights and activations. */
+    public long availableBytes() { return availableBytes; }
 
     public boolean canFit(MemoryEstimate est) { return est.fitsIn(availableBytes); }
 

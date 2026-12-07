@@ -48,6 +48,12 @@ public final class WorkflowGraph {
         return n;
     }
 
+    /** Adds a node as it is, keeping its id: an imported graph's links name nodes by it. */
+    public WorkflowNode addNode(WorkflowNode node) {
+        nodes.add(node);
+        return node;
+    }
+
     public void addEdge(String fromId, String fromOutput, String toId, String toInput) {
         edges.add(new WorkflowEdge(fromId, fromOutput, toId, toInput));
     }

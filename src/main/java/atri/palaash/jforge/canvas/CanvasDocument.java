@@ -23,6 +23,8 @@ public final class CanvasDocument {
 
     private final List<List<Layer>> undoStack = new ArrayList<>();
     private final List<List<Layer>> redoStack = new ArrayList<>();
+    /** The layers as they were when the drag in progress started; null when no drag is in progress. */
+    private List<Layer> dragSnapshot;
 
     public CanvasDocument() { this(1024, 1024); }
     public CanvasDocument(int width, int height) {
@@ -74,6 +76,40 @@ public final class CanvasDocument {
         pushUndo();
         layers.set(idx, layers.get(idx).withPosition(nx, ny));
         redoStack.clear();
+        return true;
+    }
+
+    /**
+     * Starts a layer drag. Until {@link #endDrag()} the layer is moved with
+     * {@link #previewLayerPosition} and nothing is recorded, so a drag with
+     * many pointer events does not flood the undo stack.
+     */
+    public void beginDrag() {
+        dragSnapshot = new ArrayList<>(layers);
+    }
+
+    /** Moves a layer without recording history. Only meaningful between {@link #beginDrag()} and {@link #endDrag()}. */
+    public void previewLayerPosition(String id, int nx, int ny) {
+        int idx = indexOf(id);
+        if (idx < 0) return;
+        layers.set(idx, layers.get(idx).withPosition(nx, ny));
+    }
+
+    /** Ends the drag: one undo entry when a layer moved, none when nothing changed. */
+    public void endDrag() {
+        List<Layer> before = dragSnapshot;
+        dragSnapshot = null;
+        if (before == null || samePositions(before, layers)) return;
+        undoStack.add(before);
+        if (undoStack.size() > 100) undoStack.remove(0);
+        redoStack.clear();
+    }
+
+    private static boolean samePositions(List<Layer> a, List<Layer> b) {
+        if (a.size() != b.size()) return false;
+        for (int i = 0; i < a.size(); i++) {
+            if (a.get(i).x() != b.get(i).x() || a.get(i).y() != b.get(i).y()) return false;
+        }
         return true;
     }
 

@@ -15,7 +15,8 @@ import java.util.concurrent.TimeUnit;
 /**
  * Real video assembly through FFmpeg.
  *
- * <p>Clips are trimmed, scaled/padded to the requested frame size, normalised
+ * <p>Clips are trimmed, converted to square pixels, scaled/padded to the
+ * requested frame size without changing their display aspect ratio, normalised
  * to the requested frame rate, concatenated, and encoded to the requested
  * output path. FFmpeg is resolved from {@code JFORGE_FFMPEG} first and then
  * from {@code PATH}; {@link #available()} lets callers fail with a clear
@@ -92,6 +93,9 @@ public final class VideoEncoder {
         List<VideoTimeline.Clip> clips = timeline.clips();
         for (int i = 0; i < clips.size(); i++) {
             VideoTimeline.Clip clip = clips.get(i);
+            if (clip.sourcePath() == null || clip.sourcePath().isBlank()) {
+                throw new IOException("Clip " + clip.id() + " has no source path");
+            }
             Path source = Path.of(clip.sourcePath());
             if (!Files.isRegularFile(source)) {
                 throw new IOException("Clip source not found: " + clip.sourcePath());
@@ -105,8 +109,13 @@ public final class VideoEncoder {
                     .append("trim=start=").append(formatSeconds(clip.startSec()))
                     .append(":duration=").append(formatSeconds(clip.durationSec()))
                     .append(",setpts=PTS-STARTPTS")
+                    // Square pixels first, at the clip's display size: the fit below
+                    // ignores the sample aspect ratio, and concat refuses clips whose
+                    // sample aspect ratios differ.
+                    .append(",scale=iw*sar:ih")
                     .append(",scale=").append(req.width()).append(':').append(req.height())
                     .append(":force_original_aspect_ratio=decrease")
+                    .append(",setsar=1")
                     .append(",pad=").append(req.width()).append(':').append(req.height())
                     .append(":(ow-iw)/2:(oh-ih)/2")
                     .append(",fps=").append(formatSeconds(req.fps()))

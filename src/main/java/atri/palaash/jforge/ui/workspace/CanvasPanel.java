@@ -18,10 +18,13 @@ import java.awt.event.MouseEvent;
 import java.awt.event.MouseWheelEvent;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.UUID;
 
 /**
  * Renders a {@link CanvasDocument} and supports pan, zoom, layer selection and
@@ -34,12 +37,20 @@ public class CanvasPanel extends JPanel {
     private String selectedLayerId;
     private double zoom = 1.0;
     private Point pan = new Point(0, 0);
-    private Point dragStart;
-    private Point layerDragStart;
+    private Point dragStart;              // view position where a pan gesture started
+    private Point layerDragStart;         // view position where the layer drag started
+    private Point layerOrigin;            // the dragged layer's position when the drag started
     private boolean draggingLayer;
     private ToolRail.Tool tool = ToolRail.Tool.SELECT;
+    /** Working pixels of the mask layer {@code maskLayerId}. */
     private BufferedImage maskImage;
     private String maskLayerId;
+    /** The file the working pixels were loaded from or last stored to; "" when they were never stored. */
+    private String maskBufferPath;
+    /** True while the working pixels differ from what {@code maskBufferPath} holds. */
+    private boolean maskDirty;
+    /** Why strokes could not be stored, when they could not. A document save must not hide it. */
+    private String maskSaveError;
     /** Where painted masks are stored; tests point this at a temporary directory. */
     private Path maskDirectory = Path.of(System.getProperty("user.home"), ".jforge", "canvas-masks");
     private final Map<String, Image> imageCache = new HashMap<>();
@@ -81,7 +92,9 @@ public class CanvasPanel extends JPanel {
                 if (hit.isPresent()) {
                     selectedLayerId = hit.get().id();
                     layerDragStart = e.getPoint();
+                    layerOrigin = new Point(hit.get().x(), hit.get().y());
                     draggingLayer = true;
+                    document.beginDrag();
                 } else {
                     selectedLayerId = null;
                     draggingLayer = false;
@@ -97,15 +110,13 @@ public class CanvasPanel extends JPanel {
                     }
                     return;
                 }
-                if (draggingLayer && selectedLayerId != null && layerDragStart != null) {
+                if (draggingLayer && selectedLayerId != null && layerDragStart != null && layerOrigin != null) {
+                    // From where the gesture started: adding up per-event deltas
+                    // loses every movement smaller than a document pixel.
                     int dx = (int) Math.round((e.getX() - layerDragStart.x) / zoom);
                     int dy = (int) Math.round((e.getY() - layerDragStart.y) / zoom);
-                    document.findById(selectedLayerId).ifPresent(layer -> {
-                        int nx = Math.max(0, layer.x() + dx);
-                        int ny = Math.max(0, layer.y() + dy);
-                        document.moveLayer(selectedLayerId, nx, ny);
-                    });
-                    layerDragStart = e.getPoint();
+                    document.previewLayerPosition(selectedLayerId,
+                            Math.max(0, layerOrigin.x + dx), Math.max(0, layerOrigin.y + dy));
                 } else if (dragStart != null) {
                     pan.translate(e.getX() - dragStart.x, e.getY() - dragStart.y);
                     dragStart = e.getPoint();
@@ -117,8 +128,12 @@ public class CanvasPanel extends JPanel {
                 if (tool == ToolRail.Tool.BRUSH) {
                     finishMaskStroke();
                 }
+                if (draggingLayer) {
+                    document.endDrag();               // one history entry for the whole gesture
+                }
                 dragStart = null;
                 layerDragStart = null;
+                layerOrigin = null;
                 draggingLayer = false;
             }
 
@@ -166,26 +181,66 @@ public class CanvasPanel extends JPanel {
 
     public ToolRail.Tool getTool() { return tool; }
 
-    /** Create (or select) a full-document mask layer for brush painting. */
+    /**
+     * The mask layer the brush paints on: the mask that is selected, else the
+     * one painted on before, else a new full-document layer.
+     */
     public MaskLayer ensureMaskLayer() {
+        MaskLayer target = null;
         Optional<Layer> selected = getSelectedLayer();
-        if (selected.isPresent() && selected.get() instanceof MaskLayer mask) {
-            maskLayerId = mask.id();
-            if (maskImage == null) {
-                loadMaskImage(mask);
-            }
-            return mask;
+        if (selected.isPresent() && selected.get() instanceof MaskLayer chosen) {
+            target = chosen;
+        } else if (maskLayerId != null
+                && document.findById(maskLayerId).orElse(null) instanceof MaskLayer previous) {
+            target = previous;
+        }
+        if (target != null) {
+            useMaskPixels(target);
+            selectedLayerId = target.id();
+            return target;
         }
         MaskLayer mask = new MaskLayer(document.width(), document.height());
         document.addLayer(mask);
         selectedLayerId = mask.id();
         maskLayerId = mask.id();
+        maskBufferPath = "";
+        maskDirty = false;
+        maskSaveError = null;
         maskImage = new BufferedImage(document.width(), document.height(), BufferedImage.TYPE_INT_ARGB);
         return mask;
     }
 
+    /**
+     * Makes the working pixels hold this mask's content. The buffer is kept
+     * only when it already belongs to this layer and this file: reusing it
+     * across masks would write one mask's strokes into the other.
+     */
+    private void useMaskPixels(MaskLayer mask) {
+        if (mask.id().equals(maskLayerId) && maskImage != null
+                && Objects.equals(mask.maskPath(), maskBufferPath)) {
+            return;
+        }
+        maskLayerId = mask.id();
+        maskDirty = false;
+        maskSaveError = null;
+        maskBufferPath = mask.maskPath();
+        maskImage = blankMask();
+        if (!maskBufferPath.isBlank()) {
+            try {
+                BufferedImage loaded = ImageIO.read(Path.of(maskBufferPath).toFile());
+                if (loaded != null) maskImage = loaded;
+            } catch (IOException | RuntimeException ignored) {
+                // Unreadable file: start from an empty mask rather than failing the stroke.
+            }
+        }
+    }
+
+    private BufferedImage blankMask() {
+        return new BufferedImage(document.width(), document.height(), BufferedImage.TYPE_INT_ARGB);
+    }
+
     /** Paint a white brush dab at document coordinates, creating a mask if needed. */
-    public void paintMaskAt(int docX, int docY, int radius) {
+    public MaskLayer paintMaskAt(int docX, int docY, int radius) {
         MaskLayer mask = ensureMaskLayer();
         int x = Math.max(0, Math.min(document.width(), docX));
         int y = Math.max(0, Math.min(document.height(), docY));
@@ -195,43 +250,74 @@ public class CanvasPanel extends JPanel {
         g.fillOval(x - radius, y - radius, radius * 2, radius * 2);
         g.dispose();
         selectedLayerId = mask.id();
+        maskDirty = true;
+        repaint();
+        return mask;
+    }
+
+    /**
+     * Stores the strokes of the finished gesture. Every call writes a new
+     * file, so an earlier save of the document keeps the pixels it refers to
+     * and undo gets the previous strokes back.
+     */
+    public void finishMaskStroke() {
+        if (maskImage == null || maskLayerId == null || !maskDirty) return;
+        storeMask();
         repaint();
     }
 
-    /** Persist the painted mask and store its path in the document layer. */
-    public void finishMaskStroke() {
-        if (maskImage == null || maskLayerId == null) return;
+    private void storeMask() {
+        Path file = newMaskFile(maskLayerId);
         try {
-            Path dir = maskDirectory;
-            java.nio.file.Files.createDirectories(dir);
-            Path file = dir.resolve(maskLayerId + ".png");
+            Files.createDirectories(file.getParent());
             ImageIO.write(maskImage, "png", file.toFile());
-            document.findById(maskLayerId).ifPresent(layer -> {
-                if (layer instanceof MaskLayer old) {
-                    document.replaceLayer(new MaskLayer(old.id(), old.name(), old.x(), old.y(),
-                            old.width(), old.height(), old.opacity(), old.visible(), file.toString(),
-                            old.feather(), old.grow()));
-                }
-            });
-            repaint();
-        } catch (IOException ignored) {
-            // A failed mask save must not break painting in the current session.
-        }
-    }
-
-    private void loadMaskImage(MaskLayer mask) {
-        if (mask.maskPath() == null || mask.maskPath().isBlank()) {
-            if (maskImage == null || maskImage.getWidth() != document.width()
-                    || maskImage.getHeight() != document.height()) {
-                maskImage = new BufferedImage(document.width(), document.height(), BufferedImage.TYPE_INT_ARGB);
-            }
+        } catch (IOException | RuntimeException e) {
+            // Painting goes on, but a later document save must not look successful.
+            maskSaveError = "Mask strokes could not be stored in " + file.getParent() + ": " + e;
             return;
         }
-        try {
-            BufferedImage loaded = ImageIO.read(Path.of(mask.maskPath()).toFile());
-            maskImage = loaded != null ? loaded : new BufferedImage(document.width(), document.height(), BufferedImage.TYPE_INT_ARGB);
-        } catch (IOException | RuntimeException ignored) {
-            maskImage = new BufferedImage(document.width(), document.height(), BufferedImage.TYPE_INT_ARGB);
+        maskSaveError = null;
+        maskDirty = false;
+        maskBufferPath = file.toString();
+        document.findById(maskLayerId).ifPresent(layer -> {
+            if (layer instanceof MaskLayer old && !file.toString().equals(old.maskPath())) {
+                document.replaceLayer(new MaskLayer(old.id(), old.name(), old.x(), old.y(),
+                        old.width(), old.height(), old.opacity(), old.visible(), file.toString(),
+                        old.feather(), old.grow()));
+            }
+        });
+    }
+
+    /**
+     * A fresh file straight inside the mask directory. The layer id is read
+     * from documents and can be anything, including a path: it only ever
+     * contributes plain file-name characters.
+     */
+    private Path newMaskFile(String layerId) {
+        String safe = layerId.replaceAll("[^A-Za-z0-9_-]", "_").replaceAll("^_+", "");
+        if (safe.isEmpty()) safe = "mask";
+        return maskDirectory.toAbsolutePath().normalize().resolve(safe + "-" + UUID.randomUUID() + ".png");
+    }
+
+    /** Why strokes could not be stored, when they could not. */
+    public Optional<String> maskSaveError() {
+        return Optional.ofNullable(maskSaveError);
+    }
+
+    /**
+     * Aligns the working pixels with the mask layer's current record, after
+     * undo, redo, open or a layer removal moved the document to another state.
+     */
+    private void realignMask() {
+        if (maskLayerId == null) return;
+        if (document.findById(maskLayerId).orElse(null) instanceof MaskLayer mask) {
+            useMaskPixels(mask);
+        } else {
+            maskLayerId = null;
+            maskBufferPath = null;
+            maskImage = null;
+            maskDirty = false;
+            maskSaveError = null;
         }
     }
 
@@ -246,11 +332,23 @@ public class CanvasPanel extends JPanel {
         this.selectedLayerId = null;
         this.maskImage = null;
         this.maskLayerId = null;
+        this.maskBufferPath = null;
+        this.maskDirty = false;
+        this.maskSaveError = null;
         this.imageCache.clear();
         repaint();
     }
 
     public String getSelectedLayerId() { return selectedLayerId; }
+
+    /** Selects a layer, the way a click on it does. */
+    public void selectLayer(String id) {
+        selectedLayerId = document.findById(id).map(Layer::id).orElse(null);
+        repaint();
+    }
+
+    /** The pixels the brush is painting on, for the mask layer that has the brush. */
+    BufferedImage maskPixels() { return maskImage; }
 
     public Optional<Layer> getSelectedLayer() {
         return selectedLayerId == null ? Optional.empty() : document.findById(selectedLayerId);
@@ -270,14 +368,21 @@ public class CanvasPanel extends JPanel {
 
     public boolean undo() {
         boolean changed = document.undo();
-        if (changed) repaint();
+        if (changed) refreshAfterHistoryMove();
         return changed;
     }
 
     public boolean redo() {
         boolean changed = document.redo();
-        if (changed) repaint();
+        if (changed) refreshAfterHistoryMove();
         return changed;
+    }
+
+    /** Layers can point at other files after undo or redo: drop what was loaded and realign the mask. */
+    private void refreshAfterHistoryMove() {
+        imageCache.clear();
+        realignMask();
+        repaint();
     }
 
     public boolean removeSelected() {
@@ -286,6 +391,7 @@ public class CanvasPanel extends JPanel {
         if (removed) {
             imageCache.remove(selectedLayerId);
             selectedLayerId = null;
+            realignMask();
             repaint();
         }
         return removed;
@@ -298,7 +404,18 @@ public class CanvasPanel extends JPanel {
         });
     }
 
+    /**
+     * Saves the document. Strokes that are not stored yet are stored first,
+     * and when that fails the save fails: a document must not be written
+     * while it refers to mask pixels that only exist in memory.
+     */
     public void saveDocument(Path file) throws IOException {
+        if (maskImage != null && maskLayerId != null && (maskDirty || maskSaveError != null)) {
+            storeMask();
+        }
+        if (maskSaveError != null) {
+            throw new IOException(maskSaveError);
+        }
         document.saveTo(file);
     }
 
@@ -443,17 +560,22 @@ public class CanvasPanel extends JPanel {
             }
             return;
         }
-        if (layer instanceof MaskLayer) {
-            MaskLayer mask = (MaskLayer) layer;
-            if (mask.maskPath() != null && !mask.maskPath().isBlank()) {
-                Image maskImg = imageCache.get(layer.id());
+        if (layer instanceof MaskLayer mask) {
+            if (mask.id().equals(maskLayerId) && maskImage != null) {
+                // The working pixels, not a cached copy: every stroke shows as it is painted.
+                g2.drawImage(maskImage, lx, ly, lw, lh, null);
+                return;
+            }
+            if (!mask.maskPath().isBlank()) {
+                String key = mask.id() + "|" + mask.maskPath();     // a new revision file is a new image
+                Image maskImg = imageCache.get(key);
                 if (maskImg == null) {
                     try {
                         maskImg = ImageIO.read(Path.of(mask.maskPath()).toFile());
                     } catch (IOException | RuntimeException ignored) {
                         maskImg = null;
                     }
-                    if (maskImg != null) imageCache.put(layer.id(), maskImg);
+                    if (maskImg != null) imageCache.put(key, maskImg);
                 }
                 if (maskImg != null) {
                     g2.drawImage(maskImg, lx, ly, lw, lh, null);

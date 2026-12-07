@@ -13,8 +13,10 @@ import atri.palaash.jforge.memory.MemoryManager;
 import atri.palaash.jforge.model.ModelDescriptor;
 import atri.palaash.jforge.model.ModelRegistry;
 import atri.palaash.jforge.storage.ModelStorage;
+import com.sun.management.OperatingSystemMXBean;
 
 import java.io.IOException;
+import java.lang.management.ManagementFactory;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Objects;
@@ -73,6 +75,17 @@ public final class JForge implements AutoCloseable {
      * @throws IOException if the model root cannot be created
      */
     public static JForge create(Path modelRoot) throws IOException {
+        return create(modelRoot, physicalMemoryBytes());
+    }
+
+    /**
+     * Create an engine whose memory preflight compares against
+     * {@code memoryBudgetBytes}. ONNX Runtime keeps model weights and
+     * activations in native memory, so the budget is memory the process can
+     * use, not the Java heap: a heap limit of 512 MB must not turn away a
+     * model that fits in the machine's memory.
+     */
+    static JForge create(Path modelRoot, long memoryBudgetBytes) throws IOException {
         Files.createDirectories(modelRoot);
         ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
         ModelRegistry registry = new ModelRegistry();
@@ -85,8 +98,23 @@ public final class JForge implements AutoCloseable {
                         .filter(d -> d.id().equals(bundle.id()))
                         .findFirst()
                         .orElse(null));
-        return new JForge(registry, executor, pipeline,
-                new MemoryManager(Runtime.getRuntime().maxMemory()));
+        return new JForge(registry, executor, pipeline, new MemoryManager(memoryBudgetBytes));
+    }
+
+    /**
+     * The memory weights and activations are loaded into: the machine's
+     * physical memory. The Java heap limit stands in only where the size of
+     * the memory cannot be read.
+     */
+    static long physicalMemoryBytes() {
+        java.lang.management.OperatingSystemMXBean os = ManagementFactory.getOperatingSystemMXBean();
+        if (os instanceof OperatingSystemMXBean bean) {
+            long total = bean.getTotalMemorySize();
+            if (total > 0) {
+                return total;
+            }
+        }
+        return Runtime.getRuntime().maxMemory();
     }
 
     /**
@@ -149,10 +177,10 @@ public final class JForge implements AutoCloseable {
         MemoryEstimate estimate = memoryManager.estimate(baseBytes, request);
         if (!memoryManager.canFit(estimate)) {
             return GenerationResult.fail(request.modelId(), String.format(
-                    "Estimated %d MB needed but only %d MB available (%s). " +
+                    "Estimated %d MB needed, more than the %d MB this engine may use (%s). " +
                     "Lower width/height/steps, reduce batch size, or use a smaller model.",
                     estimate.estimatedBytes() / (1024 * 1024),
-                    Runtime.getRuntime().maxMemory() / (1024 * 1024),
+                    memoryManager.availableBytes() / (1024 * 1024),
                     estimate.breakdown()));
         }
         memoryManager.trackLoaded(descriptor.id(), baseBytes);
