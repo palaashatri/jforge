@@ -4,6 +4,7 @@ import atri.palaash.jforge.engine.ModelBundle;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.lang.management.ManagementFactory;
 import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -17,6 +18,7 @@ class JForgeTest {
     void createBuildsEngineWithoutUi(@TempDir Path modelRoot) throws Exception {
         try (JForge forge = JForge.create(modelRoot)) {
             assertNotNull(forge.pipeline());
+            assertNotNull(forge.memoryManager());
             assertTrue(forge.registry().allModels().size() >= 3,
                     "built-in registry should contain the default models");
         }
@@ -58,6 +60,48 @@ class JForgeTest {
             assertEquals("realesrgan", upBundle.family());
             // no invented architecture: unknown until real ingestion exists
             assertEquals("", upBundle.architecture());
+        }
+    }
+
+    @Test
+    void memoryEstimateScalesWithRequest(@TempDir Path modelRoot) throws Exception {
+        try (JForge forge = JForge.create(modelRoot)) {
+            GenerationRequest small = GenerationRequest.builder().model("sd_v15_onnx")
+                    .width(256).height(256).steps(5).batchSize(1).build();
+            GenerationRequest large = GenerationRequest.builder().model("sd_v15_onnx")
+                    .width(1024).height(1024).steps(40).batchSize(2).build();
+            long base = 512L * 1024 * 1024;
+            assertTrue(forge.memoryManager().estimate(base, large).estimatedBytes()
+                            > forge.memoryManager().estimate(base, small).estimatedBytes());
+        }
+    }
+
+    @Test
+    void thePreflightComparesAgainstTheMemoryBudgetNotTheJavaHeap(@TempDir Path tmp) throws Exception {
+        // About 19 GB by the estimate: base + latents + steps.
+        GenerationRequest big = GenerationRequest.builder().model("sd_v15_onnx").prompt("a cat")
+                .width(8192).height(8192).batchSize(4).steps(50).build();
+
+        try (JForge roomy = JForge.create(tmp.resolve("roomy"), 64L << 30)) {
+            GenerationResult result = roomy.generate(big);
+            assertFalse(result.error().contains("Estimated"),
+                    "admitted with a 64 GB budget although the heap limit is "
+                            + Runtime.getRuntime().maxMemory() + " bytes: " + result.error());
+        }
+        try (JForge tight = JForge.create(tmp.resolve("tight"), 8L << 30)) {
+            GenerationResult result = tight.generate(big);
+            assertTrue(result.error().contains("Estimated"), result.error());
+            assertTrue(result.error().contains("8192 MB"), "the message names the budget that applies: " + result.error());
+        }
+    }
+
+    @Test
+    void theDefaultBudgetIsTheMachinesMemory() {
+        com.sun.management.OperatingSystemMXBean os =
+                (com.sun.management.OperatingSystemMXBean) ManagementFactory.getOperatingSystemMXBean();
+        long total = os.getTotalMemorySize();
+        if (total > 0) {
+            assertEquals(total, JForge.physicalMemoryBytes());
         }
     }
 

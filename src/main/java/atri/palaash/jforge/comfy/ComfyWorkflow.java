@@ -45,8 +45,8 @@ public final class ComfyWorkflow {
                 for (Map.Entry<?,?> me : m.entrySet()) hm.put(String.valueOf(me.getKey()), me.getValue());
                 inputs = hm;
             }
-            WorkflowNode n = new WorkflowNode(nodeId, mapped, inputs, Map.of());
-            g.addNode(mapped, inputs);
+            // The Comfy key stays the node's id: other nodes' inputs refer to it.
+            g.addNode(new WorkflowNode(nodeId, mapped, inputs, Map.of()));
             if (!type.equals(mapped)) warnings.add("Mapped " + type + " -> " + mapped);
         }
         return new ImportResult(g, warnings, unsupported);

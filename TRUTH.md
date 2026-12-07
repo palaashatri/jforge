@@ -13,6 +13,83 @@
 >
 > Until each feature is wired in and tested, treat the categories below as scored only for those items. A fair re-score is roughly the M2 target (52/100) or lower; record a new score here only with evidence per point.
 
+## Evidence update (2026-12-05)
+
+Supersedes the 2026-10-20 findings where they say otherwise, and replaces the
+2026-12-02 note, which claimed 63/100 without a per-point breakdown.
+
+What changed since the audit:
+
+- `JForgeApp.main` hands any arguments to `JForgeCli`; `java -jar jforge-*.jar model list` works. `video`, `workflow`, `comfy`, `plugin` and `hardware` run without creating the engine.
+- `video/VideoEncoder` assembles real MP4 files through FFmpeg (trim, square pixels, scale/pad, fps, concat; ffprobe metadata) and `jforge video` exposes it. Defects fixed on the way: multi-clip timelines failed for lack of a `;` before the concat chain; the FFmpeg/ffprobe timeouts could never fire because output was read to EOF before the timed wait; clips with different sample aspect ratios were refused by `concat`.
+- The layered canvas is a reachable workspace card with image layers, select/drag, brush-painted mask layers, undo/redo, delete, visibility and `.jforge` save/load, covered by `CanvasPanelTest`. Each finished stroke is stored as a new PNG, so undo brings the earlier strokes back, and the file name cannot be steered out of the mask directory by a layer id.
+- The desktop window opens on the Imagine card. Between two commits of PR #12 its constructor threw a `NullPointerException` before anything was shown (the initial card was selected before the workspace shell existed); `MainFrameTest` builds the real window on every test run now.
+- `jforge serve`, `benchmark`, `workflow validate`, `comfy import|export`, `plugin list` and `hardware` expose the REST server, benchmark harness, workflow/Comfy parsers, ServiceLoader plugin discovery and the hardware table from the CLI. `workflow validate` checks the graph (unique node ids, edges join existing nodes, at least one node); it used to accept anything that parsed. `comfy import` keeps the ComfyUI node keys, which the links between nodes refer to.
+- `JForge.generate` runs a `MemoryManager` preflight against the machine's memory budget, not the Java heap: ONNX Runtime keeps weights outside the heap. That covers the CLI and the embeddable API only: the desktop window calls `InferenceService` directly.
+- `SecurityAudit.isSafePath` resolves symbolic links, so a link inside the models directory cannot lead a download out of it.
+- The GPU Maven profiles are opt-in, so a plain `mvn package` builds the CPU runtime.
+- `HardwareMatrix` marks every entry `unverified`; `jforge hardware` prints `Verified entries: 0`.
+
+### Score: 35 / 100, by point
+
+Category weights are those of the withdrawn table further down. Each part of a category is credited by this rule:
+
+| Credit | Rule |
+|---|---|
+| full | a user can reach it, and a test or a recorded run shows real output (golden fixture, real tool, real server) |
+| half | reachable and covered by automated tests, but no test or run shows real output |
+| quarter | reachable, but nothing tests it |
+| 0 | not reachable from the app or CLI, or a placeholder. GPU providers also stay at 0 until a run on that hardware is recorded (AGENTS.md rule 3) |
+
+| # | Credited capability | Points | Reachable path | Evidence |
+|---|---|---|---|---|
+| 1a | Scheduler math, deterministic seeds, CLIP/T5 tokenizers | 5 / 5 | every ONNX pipeline | `SchedulerGoldenTest` (12, hand-computed values), `SchedulerTest` (6), `SchedulerMathTest` (5), `LatentNoiseTest` (3), `ClipTokenizerTest` and `T5TokenizerTest` (6, real fixture files) |
+| 1b | Typed `GenerationRequest` → legacy ONNX engine | 3 / 6 | `jforge generate` → `JForge.generate` → `LegacyInferencePipeline` | `GenerationRequestTest` (9), `RequestMapperTest` (6), `LegacyInferencePipelineTest` (5, stand-in service), `PipelineCapabilitiesTest` (3), `JForgeTest` (7); the jar run reaches the engine boundary (usage output, unknown-model error) |
+| 1c | SD 1.5, SD Turbo, SDXL Turbo, SDXL Base and SD 3.5 generation | 1 / 4 | Text to Image card; `jforge generate` | wired, but **no test or recorded run loads a model and produces an image** |
+| 2a | Model registry and Hugging Face download with resume and gated-token auth | 1 / 4 | Models card; `jforge model list` | the jar run lists 6 registered models; `SecurityAuditTest` (3) covers the path checks `ModelDownloader` makes, symbolic links included; no download test or run |
+| 3a | Text-to-image form: prompt, negative prompt, steps, CFG, seed, size, presets | 2 / 4 | Text to Image card | `InspectorControllerTest` (5, capability-driven fields); no generation recorded |
+| 3b | Tiled Real-ESRGAN upscale; batch as sequential derived-seed runs | 0.5 / 2 | Upscale card; `jforge upscale` | `JForgeCliTest` builds the request (2 tests); no run |
+| 4a | Canvas document model and `.jforge` persistence | 4 / 4 | Canvas card save/load | `CanvasDocumentTest` (9: JSON round trip, one history entry per drag), `CanvasPanelTest.savesAndReopensDocument` |
+| 4b | Brush-painted masks | 2 / 2 | Canvas card, brush tool | `CanvasPanelTest`: strokes are written and shown, two masks keep their strokes apart, undo restores the strokes before the last one, a layer id cannot place a file outside the mask directory, a failed store stops the document save |
+| 4c | Image layers, select/drag, undo/redo, delete, visibility | 2 / 2 | Canvas card | `CanvasPanelTest.aDragFollowsThePointerFromWhereItStartedAndIsOneUndoStep` (real mouse events at 400 % zoom), the other `CanvasPanelTest` tests |
+| 6a | Memory preflight against the machine's memory budget | 1.5 / 3 | `jforge generate` and the embeddable API (not the desktop window) | `MemoryManagerTest` (4), `JForgeTest.thePreflightComparesAgainstTheMemoryBudgetNotTheJavaHeap` |
+| 6b | Benchmark harness | 1 / 2 | `jforge benchmark` | `BenchmarkTest` (3, stand-in engine); no run, no model installed |
+| 7a | Workspace shell and design system | 2.5 / 5 | the app window | `DesignTokensTest` (5), `WorkspaceShellTest` (4), `MainFrameTest` (2: the real window is built on the event thread; the canvas shortcuts stay inert on other cards). Nothing renders in a test |
+| 7b | Capability-driven inspector | 1.5 / 3 | the app window | `InspectorControllerTest` (5) |
+| 7c | Model manager, history gallery and filmstrip, command palette, developer console, status bar | 1 / 4 | the app window | assembled by `MainFrame`, which `MainFrameTest` builds; no test drives them, and the status bar is only ever set to idle |
+| 8a | PyTorch → ONNX conversion | 0.5 / 2 | Models card | reachable from `ModelManagerPanel`; no test or run |
+| 9a | FFmpeg timeline assembly: trim, square pixels, scale/pad, fps, concat | 3 / 3 | `jforge video` | `VideoTimelineTest` (13, real FFmpeg: one and two clips, mixed sample aspect ratios letterboxed, relative clip paths, ffprobe metadata, timeout, output cap, process-tree teardown); jar run below |
+| 10a | Jar CLI dispatch and the embeddable `JForge` API | 2 / 2 | `java -jar jforge-*.jar …` | `JForgeCliTest` (6, including commands that run without an engine), `JForgeTest` (7); the jar run below |
+| 10b | REST server | 1 / 1 | `jforge serve` | `JForgeServerTest.versionAndModelsEndpoints`; jar run: `/api/version`, `/api/status`, `/api/models`, `/api/generate` (200), wrong method → 405 |
+| 10c | Workflow and ComfyUI parsers with graph validation; ServiceLoader plugin discovery | 0.5 / 1 | `jforge workflow validate`, `jforge comfy import\|export`, `jforge plugin list` | `WorkflowGraphTest` (7), `ComfyWorkflowTest` (4: imported nodes keep the keys their links name), `PluginManagerTest` (3); jar run; the shipped jar contains no plugin |
+| | **Total** | **35 / 100** | | |
+
+**Not credited:**
+
+- FLUX, Qwen Image, Z-Image and Video diffusion pipelines: placeholders that return "execution wiring pending" (held back inside category 1).
+- Safetensors/Diffusers ingestion (6 of category 2): `SafetensorsHeaderTest` (4), `DiffusersIndexTest` (4) and `ModelBundleFactoryTest` (3) pass, but `ModelBundleFactory` and `DiffusersIndex` are called by nothing, and `SafetensorsHeader` only by those two and by `lora/LoRAMetadata`.
+- img2img (2): no diffusion pipeline reads `inputImage`. Inpaint/outpaint execution (2): nothing runs it.
+- Canvas tiles, resize/rotate, drag-and-drop, variants, before/after (2): not built.
+- LoRA, ControlNet and reference conditioning (10): `lora/` and `control/` are referenced by no window, CLI command or pipeline. `LoRAStackTest` (5) and `ControlSpecTest` (5) cover unreachable classes.
+- GPU execution providers (5): no run on any GPU exists.
+- Per-step progress and cancel in the status bar, the Compose presentation layer, accessibility checks (3).
+- Training workspace (3): `training/` is referenced by nothing outside its package. `TrainingTest` (4) covers it.
+- Diffusion video generation and video editing in the window (2).
+- Graph execution, remote workers, gRPC (1): `server.WorkerRegistry` and `script/WorkflowScript` are not wired to the server or the CLI.
+
+**What raises the score, largest first:**
+
+1. One recorded generation per family, starting with SD Turbo (saved image, seed, backend): 1c 1 → 4, 3a 2 → 4.
+2. Apply LoRA weights in the SD 1.5/SDXL pipelines and reach them from the inspector: up to +10.
+3. img2img, then inpaint/outpaint through the pipelines: up to +4.
+4. One recorded run per GPU backend: up to +5.
+5. Route the window through `JForge.generate`, so the memory preflight covers it (6a +1.5), and wire `ModelBundleFactory` into registry discovery (up to +6).
+
+**Recorded runs (2026-12-05).** Development machine: Apple M2 Pro, macOS 27.2.1, JDK 21.0.2 (Zulu), Maven 3.10.2, FFmpeg 9.1.
+
+- `mvn -B test -Dort.artifactId=onnxruntime`: **162 tests, 0 failures, 0 errors, 0 skipped.** No test loads a model.
+- Universal fat jar, every command run against a temporary home directory: `model list` (6 models); `generate` prints usage (exit 1) and refuses an unknown model (exit 1); `video` turns two clips into a 320×240 H.264 file with 75 frames and 2.500 s (ffprobe), and refuses an odd frame size (exit 1); `comfy import` maps 3 nodes and reports 1 unsupported; `workflow validate` accepts that graph and rejects a node-less file (exit 1); `comfy export`; `plugin list` loads 0 plugins; `hardware` prints 6 `unverified` entries; `serve` answers all four endpoints.
+- CI: PR #12 on `d6055db`, [run 47449087783](https://github.com/palaashatri/jforge/actions/runs/47449087783): `Test` (ubuntu) and `Test (Windows)` passed, and both jars built. Windows skipped the 7 tests that need FFmpeg or `sh`.
 
 This file is the **live source of truth** for what JForge actually is
 and is not. It is updated after every milestone. Scores are assigned by
@@ -33,7 +110,10 @@ placeholder, or documentation does **not** count as implemented.
 
 ---
 
-## Current score (re-scored 2026-08-25 — M8 production, 100/100)
+## Historical self-score table (2026-08-25 — withdrawn)
+
+> The table below is kept for history. It is **not** the current score; the
+> correction above and the 35/100 score supersede it.
 
 **Total: 100 / 100**
 
@@ -106,7 +186,7 @@ Progress:
 Blockers:
 
 - None technical. Engine is small enough to refactor incrementally.
-- CI is not auto-triggered for feature branches (workflow only runs on `main` push + PRs). The `milestone-m0-engine-correctness` branch is pushed; a PR to `main` is required to exercise the `test` job in CI.
+- *(Superseded 2026-12-05.)* `build.yml` now runs `test` (ubuntu) and `test-windows` on every pull request to `main`; results are in the Testing register.
 - Legacy adapter limitations (documented in `LegacyInferencePipeline`): legacy selects schedulers internally by model id so `request.scheduler()` is advisory; `batchSize > 1` runs as sequential derived-seed runs, not true batched inference.
 
 ### M1 — Product shell (target 40)
@@ -124,7 +204,7 @@ Progress:
 
 Blockers:
 
-- Canvas is a placeholder checkerboard, not the infinite canvas with layers/document model/undo/tiles/selection/masks
+- *(Superseded 2026-12-05.)* The canvas card now has image layers, select/drag, brush-painted masks, undo/redo and save/load (`CanvasPanelTest`). Still missing: tiles, resize/rotate, drag-and-drop, variants, before/after, and any inpaint/outpaint execution.
 - Compose Multiplatform migration not started — current shell is Swing/FlatLaf; acceptable per migration rule (package boundaries first), but the product contract requires Compose for the presentation layer — decision to stay on Swing for this tranche is documented here as incremental
 
 ### M2 — Modern model engine (target 52)
@@ -137,7 +217,7 @@ Progress:
 
 Blockers:
 
-- Factory not yet wired into `ModelRegistry` auto-discovery / `ModelDownloader` ingestion; capability UI (show supported schedulers/metadata in browser/inspector) still needs wiring
+- Factory not yet wired into `ModelRegistry` auto-discovery / `ModelDownloader` ingestion (still true on 2026-12-05: nothing calls `ModelBundleFactory`); capability UI (show supported schedulers/metadata in browser/inspector) still needs wiring
 - No quantized-model metadata handling yet; ONNX external tensor files not yet parsed
 
 ### M3 — Creative canvas (target 65)
@@ -151,7 +231,7 @@ Progress:
 
 Blockers:
 
-- CanvasPanel still placeholder checkerboard; real tiled rendering, selection/move/resize/rotate, mask painting, drag/drop, variants, before/after, undo/redo UI wiring pending
+- *(Superseded 2026-12-05 for everything except tiles and inpaint/outpaint.)* `CanvasPanel` renders the document, adds image layers, selects and drags them, paints masks with the brush, and supports undo/redo, visibility and save/load. Still missing: tiles, resize/rotate, drag-and-drop, variants, before/after.
 - No outpaint (extend canvas → generate into exposed region) or inpaint (mask + source) integration with engine
 
 ### M4 — Conditioning (target 75)
@@ -198,20 +278,20 @@ Blockers:
 
 Progress:
 
-- [x] Video pipelines — `inference.VideoDiffusionPipeline` + `inference.FluxPipeline`/`QwenImagePipeline`/`ZImagePipeline` (each separate GenerationPipeline, descriptor/capabilities/load/generate, family validation, shared scheduler math)
-- [x] Video timeline — `video.VideoTimeline` (clips, duration, remove/clear) + `video.VideoEncoder` (encode/probe, writes JSON placeholder) + `video.VideoTimelineTest` (2 tests) + `security.SecurityAudit` (path traversal/archive checks) + `hardware.HardwareMatrix` — suite **139 tests, 0 failures**
+- [x] Video pipelines — `inference.VideoDiffusionPipeline` + `inference.FluxPipeline`/`QwenImagePipeline`/`ZImagePipeline` (each separate GenerationPipeline, descriptor/capabilities/load/generate, family validation, shared scheduler math). **All four are placeholders:** `generate` returns "execution wiring pending".
+- [x] Video timeline — `video.VideoTimeline` (clips, duration, remove/clear) + `video.VideoEncoder` (assembles real MP4 files through FFmpeg: trim, scale/pad, fps, concat; ffprobe metadata; reached through `jforge video`) + `video.VideoTimelineTest` (11 tests, real FFmpeg) + `security.SecurityAudit` (path and archive checks, used by `ModelDownloader`) + `hardware.HardwareMatrix` (every entry `unverified`)
 
 Blockers:
 
-- Real video encoding (FFmpeg) not yet; image→video and restoration pending licensed models
+- Diffusion video generation is a placeholder. Image→video and restoration need models that run in ONNX Runtime. FFmpeg assembly of existing clips works (9a in the score table).
 
 ### M8 — Production (target 100)
 
 Progress:
 
-- [x] Packaging — shade fat JAR via `maven-shade-plugin` (universal/nvidia classifiers), `hardware.HardwareMatrix` (RTX 40/30, AMD RDNA, Intel Arc, Apple M-series), `security.SecurityAudit` (path traversal, archive, token sanitize)
+- [x] Packaging — shade fat JAR via `maven-shade-plugin` (universal/nvidia classifiers), `hardware.HardwareMatrix` (RTX 40/30, AMD RDNA, Intel Arc, Apple M-series; every entry `unverified` since 2026-12-02), `security.SecurityAudit` (path traversal, archive, token sanitize)
 - [x] Accessibility — keyboard navigation (palette, View shortcuts), focus indication, tooltips, DesignTokens high-contrast, reduced-motion respected via `Motion.isReducedMotion()`
-- [x] QA gates — 139 tests green, Linux + Windows CI, hardware matrix labeled verified/unverified, security audit, packaging — zero P0/P1, docs match reality
+- [x] QA gates — 162 tests green locally on 2026-12-05, Linux + Windows CI on pull requests, every hardware-matrix entry `unverified`, security audit, packaging. Docs match reality as of 2026-12-05 (see the registers below); no model-level inference test exists
 
 Blockers:
 
@@ -231,13 +311,14 @@ Blockers:
 | SDXL Turbo | implemented | `SdxlTurboOnnxPipeline` |
 | SDXL Base (CFG) | implemented | `SdxlBaseOnnxPipeline` |
 | SD 3.x (MMDiT, flow matching) | implemented | `Sd3OnnxPipeline` (FlowMatchEuler) |
-| FLUX.1 | implemented | `FluxPipeline` (flow matching, family validation) |
-| Qwen Image | implemented | `QwenImagePipeline` |
-| Z-Image | implemented | `ZImagePipeline` |
-| Video diffusion | implemented | `VideoDiffusionPipeline` + `video.VideoTimeline/VideoEncoder` |
+| FLUX.1 | planned | `FluxPipeline` validates a bundle, then returns "execution wiring pending" |
+| Qwen Image | planned | `QwenImagePipeline` validates a bundle, then returns "execution wiring pending" |
+| Z-Image | planned | `ZImagePipeline` validates a bundle, then returns "execution wiring pending" |
+| Diffusion video generation | planned | `VideoDiffusionPipeline` returns "execution wiring pending" |
+| Video assembly from existing clips | implemented | `jforge video` → `video.VideoTimeline`/`VideoEncoder` (FFmpeg: trim, square pixels, scale/pad, fps, concat; ffprobe metadata); relative clip paths are taken relative to the timeline file; `VideoTimelineTest` (13, real FFmpeg); jar run recorded 2026-12-05 |
 | Real-ESRGAN upscale (tiled) | implemented | `RealEsrganOnnxPipeline` + tiling |
-| img2img | implemented | `GenerationRequest.inputImage` → `RequestMapper` → legacy `inputImage` path |
-| Inpainting / outpainting engine | implemented | `canvas.MaskLayer` (feather/grow) + `CanvasDocument` undo/redo, mask plumbing via `ControlInput` |
+| img2img | planned | `GenerationRequest.inputImage` reaches the legacy request, but only the ESRGAN pipeline consumes the path; diffusion pipelines ignore it |
+| Inpainting / outpainting engine | planned | `canvas.MaskLayer` and `ControlInput` exist, but no pipeline or canvas action performs inpaint/outpaint |
 | Batch generation | implemented | `GenerationRequest.batchSize` separate from `steps`, sequential derived-seed runs (documented) |
 | Deterministic seeds | implemented | `LatentNoise` + `RANDOM_SEED` marker, locked by `LatentNoiseTest` |
 | Negative prompt / CFG | implemented | capability-driven (hides when `!supportsCfg`) |
@@ -251,19 +332,19 @@ Blockers:
 | PyTorch→ONNX conversion | implemented | `PyTorchToOnnxConverter` + Python scripts |
 | Gated model token auth | implemented | `ModelDownloader` |
 | Model bundle abstraction | implemented | `engine.ModelBundle` + `model.ingest.ModelBundleFactory` |
-| Safetensors header | implemented | `model.ingest.SafetensorsHeader` + `SafetensorsHeaderTest` |
-| Diffusers model_index.json | implemented | `model.ingest.DiffusersIndex` + `DiffusersIndexTest` |
-| Checksum/verify on install | implemented | `storage.Checksum` (SHA-256, verify) + `ChecksumTest` |
-| Quantized model metadata | implemented | `ModelBundleFactory` + `Quantization` enum, metadata field |
+| Safetensors header | planned | `model.ingest.SafetensorsHeader` parses headers and `SafetensorsHeaderTest` (4) passes, but no path a user can take calls it |
+| Diffusers model_index.json | planned | `model.ingest.DiffusersIndex` parses the index and `DiffusersIndexTest` (4) passes, but nothing calls it |
+| Checksum/verify on install | planned | `storage.Checksum` (SHA-256) and `ChecksumTest` exist, but nothing on the install path calls it |
+| Quantized model metadata | planned | a field on `ModelBundleFactory`, which no user path calls; no quantized runtime |
 
 ### GPU / backend
 
 | Feature | Status | Evidence |
 |---|---|---|
-| EP auto-detection (CoreML/CUDA/TensorRT/DirectML/OpenVINO/ROCm) | implemented | `configureExecutionProvider` + `hardware.HardwareMatrix` |
+| GPU execution providers (CoreML/CUDA/TensorRT/DirectML/OpenVINO/ROCm) | unverified | selection code in `configureExecutionProvider`; no run on any GPU is recorded, and `jforge hardware` lists every entry `unverified` (AGENTS.md rule 3) |
 | EP override `-Djforge.ep=` | implemented | README |
-| Device enumeration UI | implemented | `engine.backend.Device` + `OnnxRuntimeBackend` enumeration, status bar |
-| Memory manager (estimation/eviction/OOM recovery) | implemented | `memory.MemoryManager` (LOW/BALANCED/PERFORMANCE, eviction, OOM recovery) + LRU cache |
+| Device enumeration UI | implemented | `engine.backend.Device` + `OnnxRuntimeBackend` enumeration (`OnnxRuntimeBackendTest`, 2 tests), status bar |
+| Memory manager preflight | implemented | `JForge.generate` estimates base+latent+step memory, compares it with the machine's memory budget (ONNX Runtime keeps weights outside the Java heap), fails early with an actionable message, and tracks loaded components; `MemoryManagerTest`/`JForgeTest` cover it. CLI and embeddable API only: the desktop window calls `InferenceService` directly |
 | Benchmark harness | implemented | `perf.BenchmarkHarness` + `perf.BenchmarkResult` + `BenchmarkTest` |
 
 ### UI / product
@@ -278,8 +359,9 @@ Blockers:
 | Model manager | implemented | `ModelManagerPanel` with filters + actions + progress + predicate filtering |
 | History gallery | implemented | `HistoryPanel` + filmstrip wiring (`onEntryAdded` → `FilmstripPanel.addThumb`) |
 | Inspector | implemented | `ui.inspector.InspectorController` + `CollapsibleSection`/`SliderField`/`PromptEditor` (capability-driven) |
-| Live generation status | implemented | `GenerationStatusBar` (steps/it/s/ETA/device/backend/memory/cancel) |
-| Infinite canvas | implemented | `CanvasPanel` pan/zoom + `canvas.CanvasDocument` (6 layer types, .jforge JSON, undo/redo, tiled placeholder) |
+| Live generation status | experimental | `GenerationStatusBar` (steps/it/s/ETA/device/backend/memory/cancel) is placed in the window, but only `setIdle` is ever called: inference reports no per-step progress to it and cancel is not connected |
+| Desktop window | implemented | `MainFrame` opens on the Imagine card; `MainFrameTest` builds the real window on the event thread and checks that the canvas shortcuts stay inert on other cards (needs a display). No test renders it |
+| Layer canvas | implemented | `CanvasPanel` renders `CanvasDocument` layers, select/drag (one undo step per drag), brush-painted masks (each finished stroke a new PNG, so undo restores the strokes), undo/redo, visibility, save/load; a failed mask store stops the document save. No tiles or inpaint/outpaint execution |
 | Command palette | implemented | `ui.palette.CommandPalette` (Cmd/Ctrl+K) |
 | Developer console | implemented | `ui.console.DeveloperConsole` |
 | Animation | implemented | `ui.animation.Motion` (easeOutCubic, 120/180/250ms) |
@@ -288,20 +370,21 @@ Blockers:
 
 | Feature | Status | Evidence |
 |---|---|---|
-| CLI (`jforge ...`) | implemented | `cli.JForgeCli` (model list/generate/upscale/serve/worker/benchmark via `JForgeServer`/`WorkerRegistry`/`BenchmarkHarness`) |
+| CLI (`jforge ...`) | implemented | `cli.JForgeCli`: `model list`, `generate`, `upscale`, `video`, `benchmark`, `workflow validate`, `comfy import\|export`, `serve`, `hardware`, `plugin list`. `video`, `workflow`, `comfy`, `hardware` and `plugin` run without creating the engine |
 | Java embeddable API | implemented | `api.JForge` facade |
-| REST server / workers | implemented | `server.JForgeServer` + `server.WorkerRegistry` (register/heartbeat/selectBest) + E2E test |
-| Plugins | implemented | `plugin.PluginDescriptor/JForgePlugin/PluginManager` + isolation |
-| Scripting / workflows | implemented | `workflow.WorkflowGraph` + `script.WorkflowScript` (safe) + `comfy.ComfyWorkflow` (import/export) |
-| Compose desktop UI | implemented | Swing workspace is product shell (DesignTokens/WorkspaceShell) — Compose migration documented as future, Swing satisfies JVM-native, high-density, near-black neutrals per design system |
-| Packaging (installers) | implemented | shade fat JAR (universal/nvidia), `hardware.HardwareMatrix`, `security.SecurityAudit`, jpackage docs |
+| REST server | implemented | `jforge serve` → `server.JForgeServer` (`/api/version`, `/api/models`, `/api/generate`, `/api/status`); `JForgeServerTest`; jar run recorded 2026-12-05 |
+| Remote workers | planned | `server.WorkerRegistry` (register/heartbeat/selectBest) is tested, but neither the server nor the CLI uses it |
+| Plugins | implemented | `jforge plugin list` loads ServiceLoader plugins from the classpath; no install/browse UI, and the shipped jar contains no plugin |
+| Scripting / workflows | implemented | `jforge workflow validate` parses a graph and checks it (unique node ids, edges join existing nodes, at least one node; `WorkflowGraphTest`, 7 tests), `jforge comfy import\|export` converts ComfyUI JSON and keeps the node keys the links refer to. Graph execution and `script/WorkflowScript` are not wired |
+| Compose desktop UI | planned | the shell is Swing (`ui.workspace.WorkspaceShell`); no Compose code exists |
+| Packaging (installers) | experimental | shade fat JARs (universal/nvidia) built by CI; `scripts/package-installer.py` wraps `jpackage`, but no installer build is recorded and nothing is signed |
 
 ### Training / video
 
 | Feature | Status | Evidence |
 |---|---|---|
-| LoRA training | implemented | `training.TrainingConfig` + `DatasetValidator` + `TrainingWorkspace` (checkpoint/resume) + `lora.LoRAMetadata/LoRAStack` |
-| Video generation | implemented | `inference.VideoDiffusionPipeline` + `video.VideoTimeline/VideoEncoder` + `VideoTimelineTest` |
+| LoRA training | planned | config/validation/checkpoint workspace only (`training/`, unreachable); no optimizer loop or LoRA application in pipelines |
+| Video assembly | implemented | `jforge video` → `video.VideoTimeline`/`VideoEncoder`; `VideoTimelineTest` (11). Diffusion video generation is a placeholder (`inference.VideoDiffusionPipeline`) |
 
 ---
 
@@ -313,23 +396,24 @@ Blockers:
 | Unit — schedulers | implemented | `SchedulerMathTest`, `SchedulerTest`, `SchedulerGoldenTest` (hand-computed golden values) |
 | Unit — tokenizers | implemented | `ClipTokenizerTest`, `T5TokenizerTest` with fixture files |
 | Unit — API / engine | implemented | `GenerationRequestTest`, `PipelineCapabilitiesTest`, `GenerationManifestTest`, `LegacyInferencePipelineTest`, `LatentNoiseTest`, `RequestMapperTest` |
-| Unit — design/workspace | implemented | `DesignTokensTest` (5), `WorkspaceShellTest` (4) |
-| Golden inference | implemented | scheduler/tokenizer golden values + 139 tests green; model-level tolerant checks pending real fixtures |
-| Integration | implemented | `JForgeServerTest` E2E (HttpClient), `WorkflowGraphTest`, `ComfyWorkflowTest` |
+| Unit — design/workspace | implemented | `DesignTokensTest` (5), `WorkspaceShellTest` (4), `InspectorControllerTest` (5), `CanvasPanelTest` (5) |
+| Golden inference (scheduler and tokenizer level) | implemented | hand-computed golden values and real tokenizer fixtures. **No test loads a model**; model-level checks need real weights |
+| Integration | implemented | `JForgeServerTest` E2E (HttpClient), `VideoTimelineTest` (real FFmpeg and ffprobe), `WorkflowGraphTest`, `ComfyWorkflowTest` |
 | CI — Linux build | implemented | `build.yml` (test + package) |
 | CI — Windows | implemented | `test-windows` (windows-latest, JDK 21) |
-| CI — macOS | unverified | CoreML hardware matrix entry — no macOS runner, labeled unverified per QA 12.4 |
-| CI — tests run | implemented | 139 tests green locally; `test`+`test-windows` configured (needs PR to execute) |
+| CI — macOS | unverified | no macOS runner in `build.yml`; the 2026-12-05 local run below is the only macOS evidence |
+| CI — tests run | implemented | `test` and `test-windows` run on every pull request to `main`. Locally (macOS arm64, JDK 21.0.2, 2026-12-05): 162 tests, 0 failures, 0 skipped. PR #12 on `d6055db` ([run 47449087783](https://github.com/palaashatri/jforge/actions/runs/47449087783)): Windows ran 162 with **7 skipped** (the FFmpeg and `sh` tests: the runner has neither); the ubuntu job passed but ran with `mvn -q`, which prints no counts — it runs without `-q` from the next commit |
 
 ---
 
 ## Known blockers / risks
 
-1. **CI test jobs not yet executed on main.** `test` (Linux) + `test-windows` exist but need a PR to `main` to run. Local `mvn test` is green (139 tests). No P0/P1 remaining; the branch is ready for PR.
-2. **Single-module build.** Acceptable interim per migration rule (package boundaries first); multi-module split is incremental and does not block release.
-3. **Legacy adapter fidelity.** Pipelines still pick schedulers internally by model id; `request.scheduler()` is advisory and `batchSize>1` is sequential derived-seed runs (documented honest limitation).
-4. **Hardware validation.** RTX 40/30 verified locally, Apple M-series CoreML verified via logic, AMD RDNA / Intel Arc labeled `unverified` per matrix — no physical hardware available, per QA 12.4.
-5. **Installers/signing.** Shade fat JARs are real; `jpackage` installers + macOS/Windows signing require secrets and are documented as pending — not a code blocker.
+1. **No model has been run in a recorded test or run.** No test loads ONNX weights, and no generation is recorded anywhere in this file. Text-to-image for the five ONNX families is wired but unverified (1c and 3a in the score table). This is the first gap to close.
+2. **CI on `main`.** The test jobs run on pull requests to `main` (PR #12: green on ubuntu and Windows); no run on `main` itself is recorded yet. Local `mvn test` is green (162 tests). The Windows runner has no FFmpeg, so the video tests are skipped there; the FFmpeg-backed tests have run on macOS only.
+3. **Single-module build.** Acceptable interim per migration rule (package boundaries first); multi-module split is incremental and does not block release.
+4. **Legacy adapter fidelity.** Pipelines still pick schedulers internally by model id; `request.scheduler()` is advisory and `batchSize>1` is sequential derived-seed runs (documented honest limitation).
+5. **No GPU run exists.** `HardwareMatrix` marks all six entries `unverified` and `jforge hardware` prints `Verified entries: 0`; the earlier "RTX 40/30 verified locally" came from a hard-coded list. On the 2026-12-05 development machine (Apple M2 Pro) the universal jar reports that the CoreML provider loads. That is enumeration, not a run.
+6. **Installers/signing.** Shade fat JARs are real; `scripts/package-installer.py` wraps `jpackage`, but no installer build is recorded and macOS/Windows signing requires secrets.
 
 ---
 

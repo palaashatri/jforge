@@ -90,4 +90,36 @@ class CanvasDocumentTest {
         doc.addLayer(group);
         assertEquals(1, doc.layerCount());
     }
+
+    @Test void aDragIsOneUndoEntryHoweverManyPointerEventsItTook() {
+        CanvasDocument doc = new CanvasDocument();
+        ImageLayer img = new ImageLayer("a.png", 100, 100);
+        doc.addLayer(img);
+
+        doc.beginDrag();
+        for (int i = 1; i <= 150; i++) {                 // more events than the history holds
+            doc.previewLayerPosition(img.id(), i, i);
+        }
+        doc.endDrag();
+
+        assertEquals(150, doc.findById(img.id()).get().x());
+        assertTrue(doc.undo());
+        assertEquals(0, doc.findById(img.id()).get().x(), "one undo returns the layer to where the drag started");
+        assertTrue(doc.undo());                          // undoing "add layer"
+        assertEquals(0, doc.layerCount());
+        assertFalse(doc.undo(), "the pointer events added no entries of their own");
+    }
+
+    @Test void aDragThatMovedNothingAddsNoHistory() {
+        CanvasDocument doc = new CanvasDocument();
+        ImageLayer img = new ImageLayer("a.png", 100, 100);
+        doc.addLayer(img);
+
+        doc.beginDrag();
+        doc.endDrag();
+
+        assertTrue(doc.undo());
+        assertEquals(0, doc.layerCount());
+        assertFalse(doc.undo());
+    }
 }

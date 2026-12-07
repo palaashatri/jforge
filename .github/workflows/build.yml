@@ -26,9 +26,14 @@ jobs:
           java-version: '21'
           cache: maven
 
+      - name: Install a virtual display
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends xvfb
+
+      # Not -q: the per-class lines and the skipped count are the CI evidence
+      # that TRUTH.md cites. Xvfb: MainFrameTest builds the real window.
       - name: Run unit and integration tests
         run: |
-          mvn -q -B test \
+          xvfb-run -a mvn -B test \
             -Dort.artifactId=onnxruntime
 
   test-windows:

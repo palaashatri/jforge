@@ -116,30 +116,22 @@
 
     <profiles>
         <!--
-          GPU profiles: auto-activate on Windows / Linux so the fat JAR
-          ships with the CUDA execution provider.  On macOS the default
-          onnxruntime (CPU + CoreML) is used instead.
+          GPU profiles are opt-in so a plain `mvn package` builds the CPU
+          runtime on every platform. Enable one explicitly:
 
-          To force a CPU-only build on Windows/Linux:
-              mvn package -Dort.artifactId=onnxruntime
+              mvn package -Pgpu-windows
+              mvn package -Pgpu-linux
+
+          CI passes -Dort.artifactId=... for each release artifact instead.
         -->
         <profile>
             <id>gpu-windows</id>
-            <activation>
-                <os><family>Windows</family></os>
-            </activation>
             <properties>
                 <ort.artifactId>onnxruntime_gpu</ort.artifactId>
             </properties>
         </profile>
         <profile>
             <id>gpu-linux</id>
-            <activation>
-                <os>
-                    <family>unix</family>
-                    <name>Linux</name>
-                </os>
-            </activation>
             <properties>
                 <ort.artifactId>onnxruntime_gpu</ort.artifactId>
             </properties>

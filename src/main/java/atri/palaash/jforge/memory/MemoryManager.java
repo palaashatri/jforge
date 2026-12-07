@@ -19,16 +19,25 @@ public final class MemoryManager {
     public void setMode(MemoryMode m) { this.mode = m; }
 
     public MemoryEstimate estimate(ModelBundle bundle, GenerationRequest req) {
-        long base = parseMemory(bundle.minimumMemory());
+        return estimate(parseMemory(bundle.minimumMemory()), req);
+    }
+
+    /** Estimate from an explicit base model size (bytes). */
+    public MemoryEstimate estimate(long baseBytes, GenerationRequest req) {
         long latent = (long) req.width() * req.height() * 4 * 4;
         long batch = latent * req.batchSize();
         long steps = batch * req.steps() / 20;
-        long total = base + batch + steps;
+        long total = baseBytes + batch + steps;
         if (mode == MemoryMode.LOW) total = (long)(total * 0.7);
         if (mode == MemoryMode.PERFORMANCE) total = (long)(total * 1.3);
-        String breakdown = String.format("base=%s + latents=%d + steps=%d (mode=%s)", bundle.minimumMemory(), batch, steps, mode);
+        long mb = 1024 * 1024;
+        String breakdown = String.format("base=%d MB + latents=%d MB + steps=%d MB (mode=%s)",
+                baseBytes / mb, batch / mb, steps / mb, mode);
         return MemoryEstimate.of(total, breakdown);
     }
+
+    /** The memory an estimate has to fit in: model weights and activations. */
+    public long availableBytes() { return availableBytes; }
 
     public boolean canFit(MemoryEstimate est) { return est.fitsIn(availableBytes); }
 
