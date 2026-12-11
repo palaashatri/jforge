@@ -7,11 +7,9 @@ macOS, and Linux. Runs Stable Diffusion family models and Real-ESRGAN
 upscaling through ONNX Runtime with automatic GPU execution-provider
 selection (CoreML, CUDA, TensorRT, DirectML, OpenVINO, ROCm).
 
-> Status: **the engine, workspace shell, layer canvas, FFmpeg video assembly
-> and the headless CLI work; the ledger stands at 36.5/100 with a per-point
-> table.** No model has been run in a recorded test or run, and no GPU provider
-> has been exercised. See
-> [TRUTH.md](TRUTH.md) (score table and blockers first),
+> Status: **SD 1.5, SD Turbo and Real-ESRGAN have been run on CPU with real
+> weights; SDXL, SDXL Turbo and SD 3.5 have not, and no GPU provider has been
+> exercised.** See [TRUTH.md](TRUTH.md) (score table and blockers first),
 > [docs/PRODUCT_GOAL.txt](docs/PRODUCT_GOAL.txt) for the end-state product brief, and
 > [AGENTS.md](AGENTS.md) for contributor instructions. This README
 > describes what actually works today.
@@ -19,14 +17,13 @@ selection (CoreML, CUDA, TensorRT, DirectML, OpenVINO, ROCm).
 ## What works today
 
 ### Image generation
-- **Text → Image**: Stable Diffusion v1.5, SD Turbo, SDXL Turbo, SDXL Base 1.0, SD 3.5 (MMDiT)
-- **Image upscaling**: Real-ESRGAN 4× super-resolution with before/after preview and tiled inference for large images
-- Negative prompts + prompt weighting
+- **Text → Image**: Stable Diffusion v1.5 and SD Turbo (checked against a Diffusers-based reference on CPU). SDXL Base, SDXL Turbo and SD 3.5 are wired but have not been run
+- **Image upscaling**: Real-ESRGAN 4× with before/after preview and overlapped tiling
+- Guidance scale and negative prompt (not used by Turbo models)
 - Seed control (repeat a seed to reproduce an image on the same backend/config)
-- Batch generation (N images per prompt)
 - Aspect ratio presets + custom size fields
-- Style presets (cinematic, sketch, product, etc.)
-- History gallery with metadata (seed, model, settings)
+- Style presets, applied as extra prompt wording
+- Recent generations as thumbnails; click one to restore its settings
 - Export pipeline logs for debugging
 
 ### SD 3.5 support
@@ -41,7 +38,7 @@ selection (CoreML, CUDA, TensorRT, DirectML, OpenVINO, ROCm).
 - **PyTorch → ONNX auto-conversion**: downloading a PyTorch model triggers automatic conversion via managed Python venv
 - Manual ONNX model import
 - Gated model support with HuggingFace token authentication
-- Local model storage in `~/.jforge-models`
+- Local model storage in `~/.jforge-models` for the app, CLI and Java API (override with `JFORGE_MODELS`)
 
 ### GPU acceleration
 Intelligent execution provider selection — JForge probes available EPs at runtime and picks the best one:
@@ -49,14 +46,18 @@ Intelligent execution provider selection — JForge probes available EPs at runt
 | Platform | Priority (highest → lowest) |
 |---|---|
 | **macOS** | CoreML (GPU + ANE + CPU) → CPU |
-| **Windows** | TensorRT-RTX → TensorRT → CUDA → DirectML → OpenVINO → CPU |
+| **Windows** | TensorRT → CUDA → DirectML → OpenVINO → CPU |
 | **Linux** | TensorRT → CUDA → ROCm → OpenVINO → CPU |
 
 Override with `-Djforge.ep=cuda` (or any EP key) to force a specific provider.
 
-> No GPU execution provider has been exercised in a recorded run, and no test
-> loads a model. `java -jar jforge-universal.jar hardware` prints the evidence
-> table; today every entry is `unverified`.
+> No GPU execution provider has been exercised in a recorded run.
+> `java -jar jforge-universal.jar hardware` prints the evidence table; today
+> every entry is `unverified`.
+
+On a machine with little memory relative to the model, JForge uses lighter graph
+optimisation and frees each component after its stage. SD Turbo then needs about
+6 GB free on CPU.
 
 ### UI
 - Native look-and-feel: system-native on macOS, FlatLaf with dark/light detection on Windows/Linux
@@ -71,8 +72,8 @@ The same engine runs without any UI:
 # list registered models
 java -jar jforge-universal.jar model list
 
-# generate (same flags as the desktop form)
-java -jar jforge-universal.jar generate --model sd_v15_onnx --prompt "a cat" --steps 20 --seed 42 --width 512 --height 512
+# generate; --steps, --cfg, --width and --height default to what the model expects
+java -jar jforge-universal.jar generate --model sd_v15_onnx --prompt "a cat" --negative "blurry" --cfg 7.5 --seed 42 --backend auto
 
 # upscale an image
 java -jar jforge-universal.jar upscale --model realesrgan --image photo.png
@@ -86,13 +87,18 @@ java -jar jforge-universal.jar benchmark --model sd_v15_onnx --steps 20 --runs 3
 
 # validate a workflow graph / serve the REST API / show hardware evidence
 java -jar jforge-universal.jar workflow validate --file workflow.json
-java -jar jforge-universal.jar serve --port 8080
+java -jar jforge-universal.jar serve --port 8080        # this machine only
 java -jar jforge-universal.jar hardware
 java -jar jforge-universal.jar plugin list
 java -jar jforge-universal.jar comfy import --file comfy.json --out workflow.json
 ```
 
 Running the jar without arguments opens the desktop app.
+
+The REST server listens on `127.0.0.1`, accepts `POST /api/generate` only as
+`application/json`, and refuses other web origins. To listen elsewhere you must
+set a token: `serve --host 0.0.0.0 --token SECRET` (or `JFORGE_TOKEN`), then send
+`Authorization: Bearer SECRET`. Traffic is plain HTTP.
 
 Java applications can embed the engine directly — no Swing/UI classes on
 this path:
@@ -123,13 +129,12 @@ save/load; tiles, resize/rotate and inpaint/outpaint execution are still missing
 
 In priority order — each item is something a user would notice:
 
-1. **A recorded generation for every model family**, starting with SD Turbo, and a test that runs a small model. Until then text-to-image is wired but unverified.
+1. **A recorded generation for the remaining families** (SDXL, SDXL Turbo, SD 3.5), and a small-model test that CI can run.
 2. **Image-to-image and inpainting in the workspace**: the canvas already has a mask brush and the request API accepts an input image; wire both into the diffusion pipelines.
-3. **LoRA support end to end**: apply `LoRAStack` weights in the SD 1.5/SDXL pipelines, with a picker in the inspector.
+3. **LoRA support end to end**: apply LoRA weights in the SD 1.5/SDXL pipeline, with a picker in the settings column.
 4. **FLUX.1 schnell** as the first modern model family, wired to the existing pipeline SPI with a golden-image test.
 5. **Generation queue with cancel and a history you can re-run** (manifest round-tripping already exists).
 6. **Installers**: `jpackage` builds for macOS, Windows and Linux so users don't need a JDK.
-7. **Delete or finish the remaining scaffolding** (`lora/`, `control/`, `training/`, `script/`, `model/ingest`) so the codebase only contains features that work.
 
 ## Downloads
 
@@ -175,12 +180,11 @@ mvn clean compile exec:java
 mvn -B test -Dort.artifactId=onnxruntime
 ```
 
-The suite (184 tests) covers the typed request API, scheduler math —
-including hand-computed golden values for every schedule and step
-formula — CLIP/T5 tokenizers against real fixtures, the legacy engine
-bridge, CLI argument parsing, the desktop window being built, canvas
-editing, video encoding with a real FFmpeg, workflow validation, and manifest
-round-tripping. No test loads a model. `MainFrameTest` needs a display and is
+The suite covers the typed request API, scheduler values taken from Diffusers,
+the CLIP/T5 tokenizers, session caching, tiling, server request checks, CLI
+parsing, the desktop window, canvas editing, video encoding with a real FFmpeg,
+workflow validation and manifest round-tripping. No test loads a model, so a
+change to inference also needs a real run. `MainFrameTest` needs a display and is
 skipped on a headless machine; CI runs it under Xvfb.
 
 ### Build an installer

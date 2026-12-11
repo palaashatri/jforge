@@ -3,10 +3,12 @@ package atri.palaash.jforge.ui;
 import atri.palaash.jforge.inference.InferenceRequest;
 import atri.palaash.jforge.inference.InferenceResult;
 import atri.palaash.jforge.inference.InferenceService;
+import atri.palaash.jforge.model.Architecture;
 import atri.palaash.jforge.model.ModelDescriptor;
 import atri.palaash.jforge.storage.ModelDownloader;
 
 import javax.imageio.ImageIO;
+import javax.swing.JComponent;
 import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
@@ -24,7 +26,6 @@ import javax.swing.JSpinner;
 import javax.swing.JTextArea;
 import javax.swing.JTextField;
 import javax.swing.JTextPane;
-import javax.swing.JToggleButton;
 import javax.swing.KeyStroke;
 import javax.swing.SpinnerNumberModel;
 import javax.swing.SwingUtilities;
@@ -57,7 +58,7 @@ import atri.palaash.jforge.storage.ModelStorage;
 
 /**
  * Text → Image panel. Noob-friendly by default: just model + prompt + Generate.
- * Advanced options (negative prompt, seed, dimensions, style) hidden behind
+ * Generation settings are exposed through {@link #settingsPanel()}, not behind
  * a disclosure triangle. All download/inference progress goes to the Log tab.
  * GPU preference is injected from the menu bar.
  */
@@ -78,6 +79,10 @@ public class TextToImagePanel extends JPanel {
     private final JTextField heightField;
     private final JComboBox<String> stylePresetBox;
     private final JSpinner stepsSpinner;
+    private final JSpinner guidanceSpinner;
+    private final JPanel settingsPanel = new SettingsColumn();
+    private final java.awt.CardLayout previewCards = new java.awt.CardLayout();
+    private final JPanel previewHost = new JPanel(previewCards);
 
     /* Output */
     private final JLabel outputPreview;
@@ -92,10 +97,6 @@ public class TextToImagePanel extends JPanel {
     private final PromptLibraryPanel promptLibraryPanel;
     private final HistoryPanel historyPanel;
     public HistoryPanel getHistoryPanel() { return historyPanel; }
-
-    /* Advanced disclosure */
-    private final JToggleButton advancedToggle;
-    private final JPanel advancedPanel;
 
     /* State */
     private String lastArtifactPath = "";
@@ -141,14 +142,14 @@ public class TextToImagePanel extends JPanel {
         negativePromptField = new JTextField();
         negativePromptField.putClientProperty("JTextField.placeholderText",
                 "Things to avoid (optional)");
+        guidanceSpinner = new JSpinner(new SpinnerNumberModel(7.5, 1.0, 20.0, 0.5));
         seedSpinner = new JSpinner(new SpinnerNumberModel(42, 0, Integer.MAX_VALUE, 1));
         aspectRatioBox = new JComboBox<>(new String[]{"1:1", "4:3", "16:9", "3:2", "Custom"});
         widthField = new JTextField("512");
         heightField = new JTextField("512");
-        stylePresetBox = new JComboBox<>(new String[]{
-                "None", "Cinematic", "Sketch", "Product", "Illustration"});
-        stepsSpinner = new JSpinner(new SpinnerNumberModel(15, 5, 50, 1));
-        stepsSpinner.setToolTipText("Fewer steps = faster but lower quality. 10\u201320 recommended.");
+        stylePresetBox = new JComboBox<>(PromptStyle.ALL.stream().map(PromptStyle::name).toArray(String[]::new));
+        stepsSpinner = new JSpinner(new SpinnerNumberModel(20, 1, 50, 1));
+        stepsSpinner.setToolTipText("Denoising steps. Reset to the model's usual count when you pick a model.");
 
         outputPreview = new JLabel("", JLabel.CENTER);
         outputPreview.setVerticalAlignment(JLabel.CENTER);
@@ -176,29 +177,13 @@ public class TextToImagePanel extends JPanel {
         promptLibraryPanel = new PromptLibraryPanel();
         historyPanel = new HistoryPanel();
 
-        advancedToggle = new JToggleButton("Settings \u25B8");
-        advancedToggle.setBorderPainted(false);
-        advancedToggle.setContentAreaFilled(false);
-        advancedToggle.setFocusPainted(false);
-        advancedToggle.setFont(advancedToggle.getFont().deriveFont(Font.PLAIN, 12f));
-        advancedToggle.setCursor(java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR));
-
-        advancedPanel = new JPanel();
-        advancedPanel.setLayout(new BoxLayout(advancedPanel, BoxLayout.Y_AXIS));
-        advancedPanel.setVisible(false);
-
         /* ---- listeners ---- */
         aspectRatioBox.addActionListener(e -> applyAspectRatio());
         runButton.addActionListener(e -> runInference());
         cancelButton.addActionListener(e -> cancelInference());
         saveButton.addActionListener(e -> saveOutput());
         promptLibraryPanel.setOnApply(this::applyPreset);
-        advancedToggle.addActionListener(e -> {
-            boolean open = advancedToggle.isSelected();
-            advancedToggle.setText(open ? "Settings \u25BE" : "Settings \u25B8");
-            advancedPanel.setVisible(open);
-            revalidate();
-        });
+        modelCombo.addActionListener(e -> applyModelDefaults());
 
         /* ---- keyboard shortcuts ---- */
         int menuMask = Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx();
@@ -230,8 +215,8 @@ public class TextToImagePanel extends JPanel {
         aspectRatioBox.setToolTipText("Preset aspect ratios for output dimensions");
         widthField.setToolTipText("Output width in pixels (multiple of 8)");
         heightField.setToolTipText("Output height in pixels (multiple of 8)");
-        stylePresetBox.setToolTipText("Optional style modifier for the prompt");
-        stepsSpinner.setToolTipText("Fewer steps = faster but lower quality. 10\u201320 recommended.");
+        stylePresetBox.setToolTipText("Adds style wording to the prompt");
+        stepsSpinner.setToolTipText("Denoising steps. Reset to the model's usual count when you pick a model.");
         runButton.setToolTipText("Imagine (\u2318Enter)");
         saveButton.setToolTipText("Save output image (\u2318S)");
 
@@ -276,17 +261,6 @@ public class TextToImagePanel extends JPanel {
         top.add(promptRow);
         top.add(Box.createVerticalStrut(8));
 
-        /* Disclosure toggle */
-        JPanel disclosureRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
-        disclosureRow.add(advancedToggle);
-        cap(disclosureRow, 28);
-        top.add(disclosureRow);
-
-        /* Advanced options panel (hidden by default) */
-        buildAdvancedPanel();
-        top.add(advancedPanel);
-        top.add(Box.createVerticalStrut(12));
-
         /* Actions */
         JPanel actionRow = new JPanel(new BorderLayout(8, 0));
         JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
@@ -311,7 +285,9 @@ public class TextToImagePanel extends JPanel {
         javax.swing.JTabbedPane tabs = new javax.swing.JTabbedPane();
         JPanel previewCard = new JPanel(new BorderLayout(8, 8));
         previewCard.setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
-        previewCard.add(new JScrollPane(outputPreview), BorderLayout.CENTER);
+        previewHost.add(new JScrollPane(outputPreview), "image");
+        previewHost.add(emptyState(), "empty");
+        previewCard.add(previewHost, BorderLayout.CENTER);
         tabs.addTab("Output", previewCard);
         tabs.addTab("History", historyPanel);
         tabs.addTab("Library", promptLibraryPanel);
@@ -326,31 +302,110 @@ public class TextToImagePanel extends JPanel {
         add(top, BorderLayout.NORTH);
         add(bottom, BorderLayout.CENTER);
         add(statusLabel, BorderLayout.SOUTH);
+        buildSettingsPanel();
     }
 
-    /**
-     * Builds the collapsible advanced settings section containing negative prompt,
-     * steps, seed, aspect ratio, width, height, and style preset controls.
-     */
-    private void buildAdvancedPanel() {
-        advancedPanel.setBorder(BorderFactory.createEmptyBorder(6, 0, 0, 0));
+    /** Every generation setting lives here, once; the main window shows it beside the output. */
+    private void buildSettingsPanel() {
+        settingsPanel.setLayout(new BoxLayout(settingsPanel, BoxLayout.Y_AXIS));
+        JPanel size = new JPanel(new GridLayout(1, 2, 8, 0));
+        size.add(labeled("Width", widthField));
+        size.add(labeled("Height", heightField));
+        for (JPanel row : new JPanel[]{
+                labeled("Negative prompt", negativePromptField),
+                labeled("Style", stylePresetBox),
+                labeled("Steps", stepsSpinner),
+                labeled("Guidance (CFG)", guidanceSpinner),
+                labeled("Seed", seedSpinner),
+                labeled("Aspect", aspectRatioBox),
+                size}) {
+            cap(row, 52);
+            row.setAlignmentX(Component.LEFT_ALIGNMENT);
+            settingsPanel.add(row);
+            settingsPanel.add(Box.createVerticalStrut(10));
+        }
+    }
 
-        JPanel negRow = new JPanel(new BorderLayout(0, 4));
-        negRow.add(tinyLabel("Negative Prompt"), BorderLayout.NORTH);
-        negRow.add(negativePromptField, BorderLayout.CENTER);
-        cap(negRow, 44);
-        advancedPanel.add(negRow);
-        advancedPanel.add(Box.createVerticalStrut(8));
+    /** @return the generation settings, for the window's side column */
+    public JComponent settingsPanel() {
+        return settingsPanel;
+    }
 
-        JPanel grid = new JPanel(new GridLayout(1, 6, 10, 0));
-        grid.add(labeled("Steps", stepsSpinner));
-        grid.add(labeled("Seed", seedSpinner));
-        grid.add(labeled("Aspect", aspectRatioBox));
-        grid.add(labeled("Width", widthField));
-        grid.add(labeled("Height", heightField));
-        grid.add(labeled("Style", stylePresetBox));
-        cap(grid, 50);
-        advancedPanel.add(grid);
+    /** Tracks the column's width so nothing is ever clipped sideways. */
+    private static final class SettingsColumn extends JPanel implements javax.swing.Scrollable {
+        @Override public Dimension getPreferredScrollableViewportSize() { return getPreferredSize(); }
+        @Override public int getScrollableUnitIncrement(java.awt.Rectangle r, int o, int d) { return 12; }
+        @Override public int getScrollableBlockIncrement(java.awt.Rectangle r, int o, int d) { return 100; }
+        @Override public boolean getScrollableTracksViewportWidth() { return true; }
+        @Override public boolean getScrollableTracksViewportHeight() { return false; }
+    }
+
+    private JPanel emptyState() {
+        JButton download = new JButton("Download a model\u2026");
+        download.addActionListener(e -> {
+            if (openModelManager != null) {
+                openModelManager.run();
+            }
+        });
+        JLabel text = new JLabel("No model yet. SD Turbo (2.5 GB) is the quickest to try.");
+        JPanel panel = new JPanel(new java.awt.GridBagLayout());
+        java.awt.GridBagConstraints c = new java.awt.GridBagConstraints();
+        c.gridx = 0;
+        c.insets = new java.awt.Insets(6, 6, 6, 6);
+        panel.add(text, c);
+        panel.add(download, c);
+        return panel;
+    }
+
+    /** Set steps, guidance and size to what the chosen model expects. */
+    private void applyModelDefaults() {
+        ModelDescriptor model = (ModelDescriptor) modelCombo.getSelectedItem();
+        if (model == null || modelStorage == null) {
+            return;
+        }
+        Architecture architecture = Architecture.detect(model, modelStorage.modelPath(model));
+        stepsSpinner.setModel(new SpinnerNumberModel(architecture.defaultSteps(),
+                architecture.minSteps(), architecture.maxSteps(), 1));
+        guidanceSpinner.setValue(architecture.defaultGuidance());
+        guidanceSpinner.setEnabled(architecture.supportsGuidance());
+        negativePromptField.setEnabled(architecture.supportsGuidance());
+        negativePromptField.setToolTipText(architecture.supportsGuidance()
+                ? "Concepts to exclude from the generated image"
+                : architecture.label() + " does not use a negative prompt");
+        aspectRatioBox.setSelectedItem("1:1");
+        widthField.setText(String.valueOf(architecture.defaultSize()));
+        heightField.setText(String.valueOf(architecture.defaultSize()));
+    }
+
+    /** Bring back a past generation: its image and the settings that made it. */
+    public void restore(HistoryEntry entry) {
+        for (int i = 0; i < modelCombo.getItemCount(); i++) {
+            if (modelCombo.getItemAt(i).displayName().equals(entry.model())) {
+                modelCombo.setSelectedIndex(i);
+            }
+        }
+        promptField.setText(entry.prompt());
+        negativePromptField.setText(entry.negativePrompt());
+        stylePresetBox.setSelectedItem(entry.style());
+        seedSpinner.setValue((int) Math.min(Integer.MAX_VALUE, entry.seed()));
+        if (entry.steps() > 0) {
+            stepsSpinner.setValue(entry.steps());
+        }
+        if (entry.guidance() > 0) {
+            guidanceSpinner.setValue(entry.guidance());
+        }
+        String[] size = entry.size().split("\u00D7");
+        if (size.length == 2) {
+            widthField.setText(size[0]);
+            heightField.setText(size[1]);
+        }
+        if (entry.outputPath() != null && !entry.outputPath().isBlank()
+                && Files.exists(Path.of(entry.outputPath()))) {
+            lastArtifactPath = entry.outputPath();
+            saveButton.setEnabled(true);
+            previewCards.show(previewHost, "image");
+            renderPreview(lastArtifactPath);
+        }
     }
 
     /* ================================================================== */
@@ -388,8 +443,7 @@ public class TextToImagePanel extends JPanel {
 
         CompletableFuture<?> downloadFuture;
         if (!modelDownloader.canDownload(selectedModel)) {
-            Path localPath = Path.of(System.getProperty("user.home"),
-                    ".jforge-models", selectedModel.relativePath());
+            Path localPath = modelStorage.modelPath(selectedModel);
             if (!Files.exists(localPath)) {
                 setRunning(false, "Model not found locally.");
                 appendLog("Model requires manual import. Open Models \u2192 Model Manager.");
@@ -410,21 +464,30 @@ public class TextToImagePanel extends JPanel {
                     }));
         }
 
+        PromptStyle style = PromptStyle.named(String.valueOf(stylePresetBox.getSelectedItem()));
+        String negative = negativePromptField.getText().trim();
+        double guidance = ((Number) guidanceSpinner.getValue()).doubleValue();
+        long seed = ((Number) seedSpinner.getValue()).longValue();
+        int steps = ((Number) stepsSpinner.getValue()).intValue();
+        int width = parseInt(widthField.getText(), 0);
+        int height = parseInt(heightField.getText(), 0);
+        String backend = gpuSupplier.getAsBoolean() ? "auto" : "cpu";
+
         downloadFuture.thenCompose(ignored -> {
             SwingUtilities.invokeLater(() -> setRunning(true, "Generating image\u2026"));
             return inferenceService.run(new InferenceRequest(
                     selectedModel,
-                    prompt,
-                    negativePromptField.getText().trim(),
-                    1.0,
-                    ((Number) seedSpinner.getValue()).longValue(),
-                    ((Number) stepsSpinner.getValue()).intValue(),
-                    parseInt(widthField.getText(), 512),
-                    parseInt(heightField.getText(), 512),
-                    String.valueOf(stylePresetBox.getSelectedItem()),
+                    style.prompt(prompt),
+                    style.negativePrompt(negative),
+                    guidance,
+                    seed,
+                    steps,
+                    width,
+                    height,
+                    style.name(),
                     false,
                     "",
-                    gpuSupplier.getAsBoolean(),
+                    backend,
                     msg -> SwingUtilities.invokeLater(() -> {
                         setRunning(true, msg);
                         appendLog(msg);
@@ -438,9 +501,10 @@ public class TextToImagePanel extends JPanel {
                 return;
             }
             renderResult(result);
-            addHistoryEntry(
-                    ((ModelDescriptor) modelCombo.getSelectedItem()).displayName(),
-                    prompt, result);
+            addHistoryEntry(new HistoryEntry(
+                    LocalDateTime.now(), selectedModel.displayName(), prompt, negative, seed, steps, guidance,
+                    width + "\u00D7" + height, style.name(),
+                    result.success() ? "OK" : "FAIL", result.artifactPath()), result);
             setRunning(false, result.success() ? "Done" : "Failed");
         }));
     }
@@ -513,8 +577,10 @@ public class TextToImagePanel extends JPanel {
         try {
             Image image = ImageIO.read(Path.of(path).toFile());
             if (image == null) { return; }
-            int maxW = Math.max(256, getWidth() - 80);
-            Image scaled = scaleToFit(image, maxW, 480);
+            // Fit the whole picture in the visible preview.
+            int maxW = previewHost.getWidth() > 40 ? previewHost.getWidth() - 8 : 512;
+            int maxH = previewHost.getHeight() > 40 ? previewHost.getHeight() - 8 : 480;
+            Image scaled = scaleToFit(image, maxW, maxH);
             outputPreview.setIcon(new ImageIcon(scaled));
             outputPreview.setText("");
         } catch (Exception ex) {
@@ -581,22 +647,7 @@ public class TextToImagePanel extends JPanel {
         statusLabel.setText("Preset saved: " + name);
     }
 
-    /**
-     * Records a completed generation into the history panel and writes a
-     * corresponding log entry to the log file on disk.
-     *
-     * @param modelName the display name of the model used
-     * @param prompt    the text prompt that was used
-     * @param result    the inference result (success/failure + artifact path)
-     */
-    private void addHistoryEntry(String modelName, String prompt, InferenceResult result) {
-        String size = widthField.getText().trim() + "\u00D7" + heightField.getText().trim();
-        long seed = ((Number) seedSpinner.getValue()).longValue();
-        HistoryEntry entry = new HistoryEntry(
-                LocalDateTime.now(), modelName, prompt,
-                negativePromptField.getText().trim(),
-                seed, 1, size, String.valueOf(stylePresetBox.getSelectedItem()),
-                result.success() ? "OK" : "FAIL", result.artifactPath());
+    private void addHistoryEntry(HistoryEntry entry, InferenceResult result) {
         historyPanel.addEntry(entry);
         writeLog(entry, result);
     }
@@ -610,8 +661,7 @@ public class TextToImagePanel extends JPanel {
      */
     private void writeLog(HistoryEntry entry, InferenceResult result) {
         try {
-            Path logDir = Path.of(System.getProperty("user.home"),
-                    ".jforge-models", "outputs", "logs");
+            Path logDir = atri.palaash.jforge.storage.ModelStorage.defaultRoot().resolve(java.nio.file.Path.of("outputs", "logs"));
             Files.createDirectories(logDir);
             Path logFile = logDir.resolve("jforge.log");
             String line = entry.timestamp() + " | " + entry.model() + " | "
@@ -628,8 +678,7 @@ public class TextToImagePanel extends JPanel {
      */
     public void openLogsFolder() {
         try {
-            Path logDir = Path.of(System.getProperty("user.home"),
-                    ".jforge-models", "outputs", "logs");
+            Path logDir = atri.palaash.jforge.storage.ModelStorage.defaultRoot().resolve(java.nio.file.Path.of("outputs", "logs"));
             Files.createDirectories(logDir);
             Desktop.getDesktop().open(logDir.toFile());
         } catch (Exception ex) {
@@ -690,8 +739,10 @@ public class TextToImagePanel extends JPanel {
         }
         modelCombo.removeAllItems();
         for (ModelDescriptor m : available) { modelCombo.addItem(m); }
+        previewCards.show(previewHost, available.isEmpty() ? "empty" : "image");
         if (modelCombo.getItemCount() > 0) {
             modelCombo.setSelectedIndex(0);
+            applyModelDefaults();
             if (!running) { runButton.setEnabled(true); }
             statusLabel.setText("Ready");
         } else {

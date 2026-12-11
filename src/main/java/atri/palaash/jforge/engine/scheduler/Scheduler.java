@@ -1,49 +1,33 @@
 package atri.palaash.jforge.engine.scheduler;
 
-import atri.palaash.jforge.api.SchedulerType;
-
 /**
- * Base contract for a denoising scheduler.
- * <p>
- * A scheduler owns the timestep/sigma schedule and the integration step
- * for a given model family. Instances are immutable once constructed and
- * usable from any thread. This is the engine-side abstraction that will
- * replace the inline math currently embedded in {@code GenericOnnxService}.
- *
- * @param <L> latent tensor type used by the scheduler (engine-specific)
+ * A denoising schedule for one run. Latents are a flat NCHW float array that
+ * {@link #step} updates in place.
  */
-public interface Scheduler<L> {
+public interface Scheduler {
 
-    /** The scheduler type. */
-    SchedulerType type();
+    /** @return number of denoising steps */
+    int steps();
 
-    /**
-     * Compute the timestep indices for a denoising run.
-     *
-     * @param steps          desired number of denoising steps
-     * @param trainTimesteps the number of timesteps the model was trained with (e.g. 1000)
-     * @return descending array of timestep indices
-     */
-    int[] timesteps(int steps, int trainTimesteps);
+    /** @return the timestep value fed to the model at step {@code i} */
+    float timestep(int i);
 
-    /**
-     * Compute sigma values corresponding to {@link #timesteps}. Implementation
-     * may derive sigma from timesteps or define its own mapping.
-     *
-     * @param steps          desired number of denoising steps
-     * @param trainTimesteps the number of timesteps the model was trained with
-     * @return array of length {@code steps + 1} (last entry is final sigma)
-     */
-    float[] sigmas(int steps, int trainTimesteps);
+    /** @return factor applied to unit Gaussian noise to make the initial latents */
+    default float initNoiseSigma() {
+        return 1f;
+    }
+
+    /** @return factor applied to the latents before they enter the model at step {@code i} */
+    default float inputScale(int i) {
+        return 1f;
+    }
 
     /**
-     * Perform a single denoising step.
+     * Advance the latents by one step.
      *
-     * @param latents      current latent sample
-     * @param modelOutput  predicted noise/velocity for the current timestep
-     * @param sigma         current noise level
-     * @param sigmaPrev     next (earlier) noise level
-     * @return the updated latent
+     * @param i           step index
+     * @param latents     current latents, replaced with the next ones
+     * @param modelOutput the model's (guided) prediction, same length as {@code latents}
      */
-    L step(L latents, L modelOutput, float sigma, float sigmaPrev);
+    void step(int i, float[] latents, float[] modelOutput);
 }

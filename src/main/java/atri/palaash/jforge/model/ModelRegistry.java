@@ -115,16 +115,26 @@ public class ModelRegistry {
     private void registerDefaults() {
         // -- Text-to-image core models (appear in workflow picker) --
         List<ModelDescriptor> textToImage = new ArrayList<>();
+        textToImage.add(new ModelDescriptor("sd_turbo_onnx", "SD Turbo ONNX", TaskType.TEXT_TO_IMAGE,
+            "text-image/sd-turbo/unet/model.onnx",
+            "https://huggingface.co/schmuell/sd-turbo-ort-web/resolve/main/unet/model.onnx",
+            "1-4 step model, 512×512. Community ONNX export; Stability AI non-commercial licence.",
+            2_500_000_000L));
         textToImage.add(new ModelDescriptor("sd_v15_onnx", "Stable Diffusion v1.5 ONNX", TaskType.TEXT_TO_IMAGE,
             "text-image/stable-diffusion-v15/unet/model.onnx",
             "https://huggingface.co/onnx-community/stable-diffusion-v1-5-ONNX/resolve/main/unet/model.onnx",
-            "Auto-downloads UNet ONNX from onnx-community/stable-diffusion-v1-5-ONNX.",
-            1_750_000_000L));
+            "SD v1.5 from onnx-community, 512×512.",
+            4_100_000_000L));
+        textToImage.add(new ModelDescriptor("sdxl_turbo_onnx", "SDXL Turbo ONNX", TaskType.TEXT_TO_IMAGE,
+            "text-image/sdxl-turbo/unet/model.onnx",
+            "https://huggingface.co/stabilityai/sdxl-turbo/resolve/main/unet/model.onnx",
+            "1-4 step SDXL, 512×512. About 14 GB; Stability AI non-commercial licence.",
+            13_900_000_000L));
         textToImage.add(new ModelDescriptor("sdxl_base_onnx", "Stable Diffusion XL Base 1.0 ONNX", TaskType.TEXT_TO_IMAGE,
             "text-image/sdxl-base/unet/model.onnx",
             "https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0/resolve/main/unet/model.onnx",
-            "Auto-downloads SDXL Base 1.0 ONNX from stabilityai. Dual text encoders, 1024×1024 native.",
-            6_900_000_000L));
+            "SDXL Base 1.0 from stabilityai. Dual text encoders, 1024×1024 native.",
+            13_900_000_000L));
 
         // -- Image upscale model (appears in workflow picker) --
         List<ModelDescriptor> imageUpscale = new ArrayList<>();
@@ -136,22 +146,5 @@ public class ModelRegistry {
 
         byTask.put(TaskType.TEXT_TO_IMAGE, textToImage);
         byTask.put(TaskType.IMAGE_UPSCALE, imageUpscale);
-
-        // Pipeline component assets for SD v1.5 (shown in Model Manager, not in workflow combos)
-        downloadableAssets.add(new ModelDescriptor("sd_v15_text_encoder", "SD v1.5 Text Encoder ONNX", TaskType.TEXT_TO_IMAGE,
-            "text-image/stable-diffusion-v15/text_encoder/model.onnx",
-            "https://huggingface.co/onnx-community/stable-diffusion-v1-5-ONNX/resolve/main/text_encoder/model.onnx",
-            "Pipeline component asset for SD v1.5.",
-            340_000_000L));
-        downloadableAssets.add(new ModelDescriptor("sd_v15_vae_decoder", "SD v1.5 VAE Decoder ONNX", TaskType.TEXT_TO_IMAGE,
-            "text-image/stable-diffusion-v15/vae_decoder/model.onnx",
-            "https://huggingface.co/onnx-community/stable-diffusion-v1-5-ONNX/resolve/main/vae_decoder/model.onnx",
-            "Pipeline component asset for SD v1.5.",
-            335_000_000L));
-        downloadableAssets.add(new ModelDescriptor("sd_v15_safety_checker", "SD v1.5 Safety Checker ONNX", TaskType.TEXT_TO_IMAGE,
-            "text-image/stable-diffusion-v15/safety_checker/model.onnx",
-            "https://huggingface.co/onnx-community/stable-diffusion-v1-5-ONNX/resolve/main/safety_checker/model.onnx",
-            "Optional safety checker component.",
-            52_000_000L));
     }
 }

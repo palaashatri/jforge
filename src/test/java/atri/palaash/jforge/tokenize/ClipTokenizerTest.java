@@ -98,4 +98,28 @@ class ClipTokenizerTest {
         assertEquals(49407, out[1]);
         assertTrue(Arrays.equals(new long[]{49406, 49407, 49407, 49407}, out));
     }
+
+    @Test
+    void marksTheEndOfEachWordAsClipDoes(@TempDir Path dir) throws Exception {
+        Files.writeString(dir.resolve("vocab.json"), "{\"<|startoftext|>\":100,\"<|endoftext|>\":101,"
+                + "\"a\":1,\"a</w>\":2,\"at</w>\":3,\"t\":4,\"t</w>\":5,\"1</w>\":6,\"!\":7,\"!</w>\":8}");
+        Files.writeString(dir.resolve("merges.txt"), "#version: 0.2\na t</w>\n");
+        ClipTokenizer tokenizer = ClipTokenizer.load(dir.resolve("vocab.json"), dir.resolve("merges.txt"));
+
+        // "A at 11!" -> a</w> at</w> 1</w> 1</w> !</w>: no space tokens, digits split singly.
+        org.junit.jupiter.api.Assertions.assertArrayEquals(
+                new long[]{100, 2, 3, 6, 6, 8, 101, 101}, tokenizer.encode("A at 11!", 8));
+    }
+
+    @Test
+    void padsWithTheTokenTheModelDeclares(@TempDir Path dir) throws Exception {
+        Files.writeString(dir.resolve("vocab.json"), "{\"<|startoftext|>\":100,\"<|endoftext|>\":101,"
+                + "\"a</w>\":2,\"!\":0}");
+        Files.writeString(dir.resolve("merges.txt"), "#version: 0.2\n");
+        Files.writeString(dir.resolve("tokenizer_config.json"), "{\"pad_token\": \"!\"}");
+        ClipTokenizer tokenizer = ClipTokenizer.load(dir.resolve("vocab.json"), dir.resolve("merges.txt"));
+
+        org.junit.jupiter.api.Assertions.assertArrayEquals(
+                new long[]{100, 2, 101, 0, 0}, tokenizer.encode("a", 5));
+    }
 }
