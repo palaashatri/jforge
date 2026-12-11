@@ -84,15 +84,8 @@ public class JForgeApp {
      * disk (0 when it has not been downloaded yet).
      */
     private static long modelBytes(ModelStorage storage, ModelDescriptor descriptor) {
-        if (descriptor.fileSizeBytes() > 0) {
-            return descriptor.fileSizeBytes();
-        }
-        Path file = storage.modelPath(descriptor);
-        try {
-            return Files.isRegularFile(file) ? Files.size(file) : 0;
-        } catch (IOException e) {
-            return 0;
-        }
+        long onDisk = atri.palaash.jforge.storage.ModelFiles.bundleBytes(storage.modelPath(descriptor));
+        return onDisk > 0 ? onDisk : descriptor.fileSizeBytes();
     }
 
     /**

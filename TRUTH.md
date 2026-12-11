@@ -13,6 +13,18 @@
 >
 > Until each feature is wired in and tested, treat the categories below as scored only for those items. A fair re-score is roughly the M2 target (52/100) or lower; record a new score here only with evidence per point.
 
+## Evidence update (2026-12-11)
+
+Fixes for the audit issues #15–#38. First recorded model runs, all on CPU
+(2 cores, 8 GB): SD Turbo (4 steps) and SD 1.5 (12 steps, CFG 7.5, negative
+prompt) matched a reference built from Diffusers' schedules and the Hugging Face
+tokenizer on the same noise (mean pixel difference 0.07 and 0.00 of 255);
+Real-ESRGAN upscaled a 352×256 image to 1408×1024. Before these fixes the CLIP
+tokenizer produced wrong token ids, so no earlier build could follow a prompt.
+Scaffolding listed below as unreferenced (`lora/`, `control/`, `training/`,
+`script/`, `model/ingest`) and the four placeholder pipelines were deleted.
+The score table below has not been re-scored.
+
 ## Evidence update (2026-12-05)
 
 Supersedes the 2026-10-20 findings where they say otherwise, and replaces the

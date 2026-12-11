@@ -19,7 +19,7 @@ public class FilmstripPanel extends JPanel {
         JPanel header = new JPanel(new BorderLayout());
         header.setBackground(DesignTokens.bgSurface());
         header.setBorder(BorderFactory.createEmptyBorder(6, 12, 2, 12));
-        JLabel title = new JLabel("FILMSTRIP");
+        JLabel title = new JLabel("RECENT");
         title.setFont(DesignTokens.fontTiny());
         title.setForeground(DesignTokens.fgMuted());
         header.add(title, BorderLayout.WEST);
@@ -33,7 +33,7 @@ public class FilmstripPanel extends JPanel {
         scroll.setBorder(BorderFactory.createEmptyBorder());
         scroll.getHorizontalScrollBar().setUnitIncrement(16);
         add(scroll, BorderLayout.CENTER);
-        strip.add(placeholderThumb("Preview"));
+        strip.add(placeholderThumb("Empty"));
     }
 
     private JComponent placeholderThumb(String label) {
@@ -54,7 +54,7 @@ public class FilmstripPanel extends JPanel {
         if (strip.getComponentCount() == 1 && strip.getComponent(0) instanceof JPanel) {
             strip.removeAll();
         }
-        strip.add(thumb);
+        strip.add(thumb, 0);
         revalidate(); repaint();
     }
 }

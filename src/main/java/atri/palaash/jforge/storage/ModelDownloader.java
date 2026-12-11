@@ -122,12 +122,14 @@ public class ModelDownloader {
 
                 storage.ensureParentDirectory(descriptor);
 
-                downloadUrlToPath(downloadUrl, target, progressConsumer);
-                writtenFiles.add(target);
-                // Download companion files (weights, configs) from HuggingFace if applicable
-                downloadCompanionFilesIfNeeded(descriptor, target.getParent(), progressConsumer, writtenFiles);
-                // Download known bundle files (UNet, text encoder, VAE) for well-known models
-                downloadKnownBundleFiles(descriptor, progressConsumer, writtenFiles);
+                String relative = descriptor.relativePath();
+                if (relative.endsWith("unet/model.onnx") || relative.endsWith("transformer/model.onnx")) {
+                    downloadBundle(descriptor, progressConsumer, writtenFiles);
+                } else {
+                    downloadAtomically(downloadUrl, target, progressConsumer);
+                    writtenFiles.add(target);
+                    downloadCompanionFilesIfNeeded(descriptor, target.getParent(), progressConsumer, writtenFiles);
+                }
 
                 System.out.println("[JForge] Download complete: " + descriptor.displayName()
                         + " (" + writtenFiles.size() + " file(s))");
@@ -135,13 +137,7 @@ public class ModelDownloader {
             } catch (Exception ex) {
                 System.out.println("[JForge] ERROR: Download failed: " + descriptor.displayName()
                         + " — " + ex.getMessage());
-                // Remove any partial files so we don't leave corrupt data on disk
-                for (Path written : writtenFiles) {
-                    try {
-                        Files.deleteIfExists(written);
-                    } catch (IOException ignored) {
-                    }
-                }
+                // Finished files are kept: a retry only fetches what is still missing.
                 throw new RuntimeException(ex);
             }
         }, executor);
@@ -203,104 +199,68 @@ public class ModelDownloader {
         }
     }
 
+    private static final List<String> BUNDLE_DIRECTORIES = List.of("unet", "transformer", "text_encoder",
+            "text_encoder_2", "text_encoder_3", "vae_decoder", "scheduler", "tokenizer", "tokenizer_2",
+            "tokenizer_3");
+
     /**
-     * Downloads the full set of bundle files for well-known model types
-     * (SD 1.5, SD Turbo, SDXL Turbo, SDXL Base). Each bundle includes the
-     * UNet, text encoder(s), VAE decoder, scheduler config, and tokenizer files.
-     * <p>
-     * Like ordering a combo meal instead of individual items — these
-     * models need multiple files to work, and this method knows exactly
-     * which ones are needed for each model ID.
-     *
-     * @param descriptor       the model descriptor
-     * @param progressConsumer callback for download progress
-     * @param writtenFiles     list to track all successfully written files
-     * @throws IOException          if network or file I/O fails
-     * @throws InterruptedException if the download thread is interrupted
+     * The files of a Diffusers ONNX repository that inference needs: ONNX graphs,
+     * their external data, and tokenizer and scheduler settings. PyTorch weights,
+     * the VAE encoder and the safety checker are left behind.
      */
-    private void downloadKnownBundleFiles(ModelDescriptor descriptor,
-                                          Consumer<DownloadProgress> progressConsumer,
-                                          List<Path> writtenFiles) throws IOException, InterruptedException {
-        if ("sd_v15_onnx".equals(descriptor.id())) {
-            downloadSdBundle(descriptor, "text-image/stable-diffusion-v15",
-                    List.of(
-                            "unet/model.onnx", "unet/weights.pb",
-                            "text_encoder/model.onnx",
-                            "vae_decoder/model.onnx",
-                            "scheduler/scheduler_config.json",
-                            "tokenizer/merges.txt", "tokenizer/special_tokens_map.json",
-                            "tokenizer/tokenizer_config.json", "tokenizer/vocab.json"
-                    ), progressConsumer, writtenFiles);
-        } else if ("sd_turbo_onnx".equals(descriptor.id())) {
-            downloadSdBundle(descriptor, "text-image/sd-turbo",
-                    List.of(
-                            "unet/model.onnx",
-                            "text_encoder/model.onnx",
-                            "vae_decoder/model.onnx",
-                            "tokenizer/merges.txt", "tokenizer/special_tokens_map.json",
-                            "tokenizer/tokenizer_config.json", "tokenizer/vocab.json"
-                    ), progressConsumer, writtenFiles);
-        } else if ("sdxl_turbo_onnx".equals(descriptor.id())) {
-            downloadSdBundle(descriptor, "text-image/sdxl-turbo",
-                    List.of(
-                            "unet/model.onnx", "unet/weights.pb",
-                            "text_encoder/model.onnx",
-                            "text_encoder_2/model.onnx", "text_encoder_2/weights.pb",
-                            "vae_decoder/model.onnx", "vae_decoder/weights.pb",
-                            "scheduler/scheduler_config.json",
-                            "tokenizer/merges.txt", "tokenizer/vocab.json",
-                            "tokenizer_2/merges.txt", "tokenizer_2/vocab.json"
-                    ), progressConsumer, writtenFiles);
-        } else if ("sdxl_base_onnx".equals(descriptor.id())) {
-            // SDXL Base 1.0 — dual text encoders, large UNet
-            downloadSdBundle(descriptor, "text-image/sdxl-base",
-                    List.of(
-                            "unet/model.onnx", "unet/model.onnx_data",
-                            "text_encoder/model.onnx",
-                            "text_encoder_2/model.onnx", "text_encoder_2/model.onnx_data",
-                            "vae_decoder/model.onnx",
-                            "scheduler/scheduler_config.json",
-                            "tokenizer/merges.txt", "tokenizer/vocab.json",
-                            "tokenizer_2/merges.txt", "tokenizer_2/vocab.json"
-                    ), progressConsumer, writtenFiles);
+    static List<String> bundleFiles(List<String> repositoryFiles) {
+        return repositoryFiles.stream().filter(file -> {
+            int slash = file.indexOf('/');
+            if (slash < 0 || !BUNDLE_DIRECTORIES.contains(file.substring(0, slash)) || file.contains("..")) {
+                return false;
+            }
+            String name = file.substring(file.lastIndexOf('/') + 1).toLowerCase(Locale.ROOT);
+            return !name.endsWith(".safetensors") && !name.endsWith(".bin") && !name.endsWith(".ckpt")
+                    && !name.endsWith(".msgpack") && !name.endsWith(".md") && !name.endsWith(".xml");
+        }).toList();
+    }
+
+    private void downloadBundle(ModelDescriptor descriptor,
+                                Consumer<DownloadProgress> progressConsumer,
+                                List<Path> writtenFiles) throws IOException, InterruptedException {
+        HfResolvePath main = parseHuggingFaceResolvePath(descriptor.sourceUrl());
+        if (main == null) {
+            throw new IOException("Not a Hugging Face model URL: " + descriptor.sourceUrl());
+        }
+        String details = httpGetText("https://huggingface.co/api/models/" + main.repoId());
+        List<String> listing = new ArrayList<>();
+        new ObjectMapper().readTree(details.isBlank() ? "{}" : details).path("siblings")
+                .forEach(file -> listing.add(file.path("rfilename").asText()));
+        if (!listing.contains(main.filePath())) {
+            throw new IOException("Could not list the files of " + main.repoId());
+        }
+        List<String> files = new ArrayList<>(bundleFiles(listing));
+        // The registered file is what marks a model as installed, so it goes last.
+        files.remove(main.filePath());
+        files.add(main.filePath());
+
+        Path bundle = storage.root().resolve(descriptor.relativePath()).getParent().getParent();
+        for (String file : files) {
+            Path target = bundle.resolve(file);
+            if (!SecurityAudit.isSafePath(storage.root(), target)) {
+                throw new IOException("Refusing unsafe bundle path: " + file);
+            }
+            if (Files.exists(target) && Files.size(target) > 0) {
+                continue;
+            }
+            Files.createDirectories(target.getParent());
+            downloadAtomically("https://huggingface.co/" + main.repoId() + "/resolve/" + main.revision()
+                    + "/" + file, target, progressConsumer);
+            writtenFiles.add(target);
         }
     }
 
-    /**
-     * Downloads a set of files for a Stable Diffusion model bundle.
-     * <p>
-     * Each file is downloaded from the HuggingFace repository into a
-     * subdirectory under the storage root. Files that already exist
-     * and have content are skipped to avoid re-downloading.
-     *
-     * @param descriptor       the model descriptor
-     * @param localDir         the subdirectory under the storage root
-     * @param files            list of relative file paths to download
-     * @param progressConsumer callback for download progress
-     * @param writtenFiles     list to track all successfully written files
-     * @throws IOException          if network or file I/O fails
-     * @throws InterruptedException if the download thread is interrupted
-     */
-    private void downloadSdBundle(ModelDescriptor descriptor, String localDir,
-                                  List<String> files,
-                                  Consumer<DownloadProgress> progressConsumer,
-                                  List<Path> writtenFiles) throws IOException, InterruptedException {
-        HfResolvePath hfPath = parseHuggingFaceResolvePath(descriptor.sourceUrl());
-        if (hfPath == null) { return; }
-        String repo = hfPath.repoId();
-        String revision = hfPath.revision();
-        for (String relative : files) {
-            Path target = storage.root().resolve(localDir).resolve(relative);
-            if (!SecurityAudit.isSafePath(storage.root(), target)) {
-                throw new IOException("Refusing unsafe bundle path: " + relative);
-            }
-            Files.createDirectories(target.getParent());
-            // Skip files that already exist on disk (resume optimization)
-            if (Files.exists(target) && Files.size(target) > 0) { continue; }
-            String url = "https://huggingface.co/" + repo + "/resolve/" + revision + "/" + relative;
-            downloadUrlToPath(url, target, progressConsumer);
-            writtenFiles.add(target);
-        }
+    /** Download beside the target and move into place only when complete. */
+    private void downloadAtomically(String url, Path target, Consumer<DownloadProgress> progressConsumer)
+            throws IOException, InterruptedException {
+        Path partial = target.resolveSibling(target.getFileName() + ".part");
+        downloadUrlToPath(url, partial, progressConsumer);
+        Files.move(partial, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
     }
 
     /** Maximum number of retry attempts when a download stalls or fails. */
@@ -378,7 +338,7 @@ public class ModelDownloader {
 
         // Only enforce binary-content checks for ONNX / weight files,
         // not for companion text assets (.json, .txt, etc.).
-        String targetName = target.getFileName().toString().toLowerCase(Locale.ROOT);
+        String targetName = target.getFileName().toString().toLowerCase(Locale.ROOT).replaceAll("\\.part$", "");
         boolean expectBinary = targetName.endsWith(".onnx") || targetName.endsWith(".pb")
                 || targetName.endsWith(".bin") || targetName.endsWith(".data")
                 || targetName.endsWith(".onnx_data");

@@ -1,6 +1,7 @@
 package atri.palaash.jforge.engine.legacy;
 
 import atri.palaash.jforge.api.GenerationRequest;
+import atri.palaash.jforge.inference.ExecutionProviders;
 import atri.palaash.jforge.inference.InferenceRequest;
 import atri.palaash.jforge.model.ModelDescriptor;
 
@@ -8,16 +9,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 
 /**
- * Pure mapping between the typed {@link GenerationRequest} and the legacy
- * {@link InferenceRequest} record, fixing the historical batch/steps
- * conflation.
- *
- * <p>Legacy pipelines interpret {@code InferenceRequest.batch()} as the
- * <em>step count</em> (e.g. {@code int steps = clamp(request.batch())} in
- * every pipeline). The typed request keeps {@link GenerationRequest#steps()}
- * and {@link GenerationRequest#batchSize()} separate; this mapper forwards
- * {@code steps} into the legacy {@code batch} slot so the legacy engine
- * continues to produce the correct number of denoising steps.
+ * Pure mapping between the typed {@link GenerationRequest} and
+ * {@link InferenceRequest}.
  *
  * <p>Real batched inference is not yet available on the legacy engine (each
  * {@code run()} produces a single image), so {@code batchSize > 1} is
@@ -47,11 +40,7 @@ public final class RequestMapper {
                 .map(image -> image.path().toString())
                 .orElse(request.mask().map(mask -> mask.path().toString()).orElse(""));
 
-        boolean preferGpu = request.backendId()
-                .map(backend -> backend.toLowerCase().contains("cuda")
-                        || backend.toLowerCase().contains("gpu")
-                        || backend.toLowerCase().contains("rocm"))
-                .orElse(false);
+        String backend = request.backendId().map(RequestMapper::backendFor).orElse("auto");
 
         return new InferenceRequest(
                 model,
@@ -59,15 +48,26 @@ public final class RequestMapper {
                 request.negativePrompt(),
                 request.cfgScale(),
                 request.seed(),
-                request.steps(),          // legacy "batch" slot carries the step count
+                request.steps(),
                 request.width(),
                 request.height(),
                 "",
                 false,
                 inputImage,
-                preferGpu,
+                backend,
                 progress,
                 cancel);
+    }
+
+    /** Accepts plain names ("cuda") and backend ids such as "ort-cuda". */
+    private static String backendFor(String id) {
+        String name = id.toLowerCase(java.util.Locale.ROOT);
+        for (String candidate : ExecutionProviders.BACKENDS) {
+            if (!candidate.equals("auto") && name.contains(candidate)) {
+                return candidate;
+            }
+        }
+        return ExecutionProviders.normalize(name.replace("ort-", ""));
     }
 
     /**

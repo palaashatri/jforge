@@ -9,7 +9,7 @@ import java.util.function.Consumer;
  * A complete description of one inference job that jForge should run.
  * <p>
  * Think of this as an order form you hand to a kitchen: it says which
- * model to use, what text prompt to cook with, how many servings (batch
+ * model to use, what text prompt to cook with, how many servings (steps
  * size) to make, what dimensions the output image should have, and
  * whether you want the result upscaled.  It also carries a progress
  * callback so the UI can show status messages, and a cancellation flag
@@ -23,11 +23,11 @@ public record InferenceRequest(
 	/** Text describing things to avoid in the output ("what NOT to draw"). */
 	String negativePrompt,
 	/** How strongly to follow the prompt vs. letting the model be creative (CFG scale). */
-	double promptWeight,
+	double guidanceScale,
 	/** Random-number seed for reproducible results. Same seed + same inputs = same image. */
 	long seed,
 	/** Number of images to generate in one run. */
-	int batch,
+	int steps,
 	/** Output image width in pixels. */
 	int width,
 	/** Output image height in pixels. */
@@ -42,7 +42,7 @@ public record InferenceRequest(
 	/** Path to an existing input image (used for img2img or upscaling). Empty string for text-to-image. */
 	String inputImagePath,
 	/** If true, attempt to run on GPU; otherwise force CPU execution. */
-	boolean preferGpu,
+	String backend,
 	/** Callback invoked with status messages during inference (e.g. "Loading model… 50%"). May be null. */
 	Consumer<String> progressCallback,
 	/** Shared flag that, when set to true, signals the running inference to stop early. May be null. */
@@ -56,23 +56,23 @@ public record InferenceRequest(
 	 * @param model           the model to use
 	 * @param prompt          primary text prompt
 	 * @param negativePrompt  negative / undesired prompt
-	 * @param promptWeight    CFG scale weight
+	 * @param guidanceScale   classifier-free guidance; 0 or less means the model's default
 	 * @param seed            random seed for reproducibility
-	 * @param batch           number of images to generate
+	 * @param steps             denoising steps; 0 or less means the model's default
 	 * @param width           output width in pixels
 	 * @param height          output height in pixels
 	 * @param style           style preset (may be empty)
 	 * @param upscale         whether to run upscaling after generation
 	 * @param inputImagePath  path to input image for img2img / upscale
-	 * @param preferGpu       whether to prefer GPU execution
+	 * @param backend           execution backend, see {@link ExecutionProviders#BACKENDS}
 	 */
 	public InferenceRequest(
 			ModelDescriptor model, String prompt, String negativePrompt,
-			double promptWeight, long seed, int batch,
+			double guidanceScale, long seed, int steps,
 			int width, int height, String style, boolean upscale,
-			String inputImagePath, boolean preferGpu) {
-		this(model, prompt, negativePrompt, promptWeight, seed, batch,
-				width, height, style, upscale, inputImagePath, preferGpu, null, null);
+			String inputImagePath, String backend) {
+		this(model, prompt, negativePrompt, guidanceScale, seed, steps,
+				width, height, style, upscale, inputImagePath, backend, null, null);
 	}
 
 	/**
@@ -83,25 +83,25 @@ public record InferenceRequest(
 	 * @param model             the model to use
 	 * @param prompt            primary text prompt
 	 * @param negativePrompt    negative / undesired prompt
-	 * @param promptWeight      CFG scale weight
+	 * @param guidanceScale   classifier-free guidance; 0 or less means the model's default
 	 * @param seed              random seed for reproducibility
-	 * @param batch             number of images to generate
+	 * @param steps             denoising steps; 0 or less means the model's default
 	 * @param width             output width in pixels
 	 * @param height            output height in pixels
 	 * @param style             style preset (may be empty)
 	 * @param upscale           whether to run upscaling after generation
 	 * @param inputImagePath    path to input image for img2img / upscale
-	 * @param preferGpu         whether to prefer GPU execution
+	 * @param backend           execution backend, see {@link ExecutionProviders#BACKENDS}
 	 * @param progressCallback  consumer that receives progress messages (may be null)
 	 */
 	public InferenceRequest(
 			ModelDescriptor model, String prompt, String negativePrompt,
-			double promptWeight, long seed, int batch,
+			double guidanceScale, long seed, int steps,
 			int width, int height, String style, boolean upscale,
-			String inputImagePath, boolean preferGpu,
+			String inputImagePath, String backend,
 			Consumer<String> progressCallback) {
-		this(model, prompt, negativePrompt, promptWeight, seed, batch,
-				width, height, style, upscale, inputImagePath, preferGpu,
+		this(model, prompt, negativePrompt, guidanceScale, seed, steps,
+				width, height, style, upscale, inputImagePath, backend,
 				progressCallback, null);
 	}
 
