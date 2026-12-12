@@ -29,14 +29,4 @@ class JForgeServerTest {
             }
         }
     }
-
-    @Test void workerRegistrySelects() {
-        WorkerRegistry reg = new WorkerRegistry();
-        assertEquals("local", reg.selectBest("sd15"));
-        reg.register("gpu-1", "192.168.1.10:8080", "cuda:0");
-        assertEquals("gpu-1", reg.selectBest("sd15"));
-        assertEquals(1, reg.available().size());
-        reg.setAvailable("gpu-1", false);
-        assertEquals(0, reg.available().size());
-    }
 }

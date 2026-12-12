@@ -19,28 +19,30 @@ public class ModelStorage {
 
     /** The root directory under which all model files are stored. */
     private final Path modelRoot;
+    private final Path legacyRoot;
 
-    /**
-     * Creates storage rooted at the default location: {@code ~/.jforge-models/}.
-     */
+    /** The one default location, shared by the desktop app, CLI and Java API. */
     public ModelStorage() {
-        this(Paths.get(System.getProperty("user.home"), ".jforge-models"));
+        this(defaultRoot(), Paths.get(System.getProperty("user.home"), ".jforge", "models"));
     }
 
-    /**
-     * Creates storage at a custom root directory.
-     *
-     * @param modelRoot the top-level directory for model storage
-     */
     public ModelStorage(Path modelRoot) {
-        this.modelRoot = modelRoot;
+        this(modelRoot, null);
     }
 
-    /**
-     * Returns the root directory where models are stored.
-     *
-     * @return the model root {@link Path}
-     */
+    ModelStorage(Path modelRoot, Path legacyRoot) {
+        this.modelRoot = modelRoot;
+        this.legacyRoot = legacyRoot;
+    }
+
+    /** {@code -Djforge.models}, then {@code JFORGE_MODELS}, then {@code ~/.jforge-models}. */
+    public static Path defaultRoot() {
+        String configured = System.getProperty("jforge.models", System.getenv("JFORGE_MODELS"));
+        return configured != null && !configured.isBlank()
+                ? Paths.get(configured)
+                : Paths.get(System.getProperty("user.home"), ".jforge-models");
+    }
+
     public Path root() {
         return modelRoot;
     }
@@ -52,7 +54,15 @@ public class ModelStorage {
      * @return the full path where the model file would be located
      */
     public Path modelPath(ModelDescriptor descriptor) {
-        return modelRoot.resolve(descriptor.relativePath());
+        Path path = modelRoot.resolve(descriptor.relativePath());
+        // Models fetched by older CLI builds stay usable where they are.
+        if (legacyRoot != null && !Files.exists(path)) {
+            Path legacy = legacyRoot.resolve(descriptor.relativePath());
+            if (Files.exists(legacy)) {
+                return legacy;
+            }
+        }
+        return path;
     }
 
     /**
@@ -75,7 +85,7 @@ public class ModelStorage {
      * @throws IOException if the directory cannot be created
      */
     public void ensureParentDirectory(ModelDescriptor descriptor) throws IOException {
-        Path target = modelPath(descriptor);
+        Path target = modelRoot.resolve(descriptor.relativePath());
         Files.createDirectories(target.getParent());
     }
 }

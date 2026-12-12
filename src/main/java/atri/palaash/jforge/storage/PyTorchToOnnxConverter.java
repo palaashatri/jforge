@@ -41,8 +41,7 @@ import java.util.stream.Stream;
 public class PyTorchToOnnxConverter {
 
     /** Root directory for the managed Python venv. */
-    private static final Path VENV_DIR = Path.of(
-            System.getProperty("user.home"), ".jforge-models", ".converter-venv");
+    private static final Path VENV_DIR = atri.palaash.jforge.storage.ModelStorage.defaultRoot().resolve(java.nio.file.Path.of(".converter-venv"));
 
     /** URL to the official Python download page, opened in the browser when Python is not found. */
     private static final String PYTHON_DOWNLOAD_URL = "https://www.python.org/downloads/";

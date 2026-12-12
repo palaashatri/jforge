@@ -1,55 +1,57 @@
 package atri.palaash.jforge.engine.scheduler;
 
-import atri.palaash.jforge.api.SchedulerType;
+/** Euler discrete sampling in sigma space, as in Diffusers' {@code EulerDiscreteScheduler}. */
+public final class EulerScheduler implements Scheduler {
 
-/**
- * Euler discrete scheduler for SDXL / turbo-family models.
- * <p>
- * Uses the sigma-space Euler integration {@code x += (sigmaPrev - sigma) * v}.
- */
-public final class EulerScheduler implements Scheduler<FloatLatents> {
+    private final double[] timesteps;
+    private final float[] sigmas;
+    private final float initNoiseSigma;
 
-    private final boolean ancestral;
-
-    private EulerScheduler(boolean ancestral) {
-        this.ancestral = ancestral;
-    }
-
-    /** Standard (non-ancestral) Euler. */
-    public static EulerScheduler discrete() {
-        return new EulerScheduler(false);
-    }
-
-    /** Ancestral variant (adds stochastic noise each step). */
-    public static EulerScheduler ancestral() {
-        return new EulerScheduler(true);
-    }
-
-    @Override
-    public SchedulerType type() {
-        return ancestral ? SchedulerType.EULER_ANCESTRAL : SchedulerType.EULER;
-    }
-
-    @Override
-    public int[] timesteps(int steps, int trainTimesteps) {
-        return SchedulerMath.createTimesteps(steps, trainTimesteps);
-    }
-
-    @Override
-    public float[] sigmas(int steps, int trainTimesteps) {
-        float[] alphas = SchedulerMath.computeAlphaCumprod(trainTimesteps, 0.00085, 0.012);
-        int[] ts = timesteps(steps, trainTimesteps);
-        float[] sigmas = new float[steps + 1];
-        for (int i = 0; i < ts.length; i++) {
-            sigmas[i] = SchedulerMath.alphaToSigma(alphas[Math.min(ts[i], alphas.length - 1)]);
+    public EulerScheduler(SchedulerConfig config, int steps) {
+        float[] alphas = config.alphaCumprod();
+        this.timesteps = config.timesteps(steps);
+        this.sigmas = new float[steps + 1];
+        for (int i = 0; i < steps; i++) {
+            int low = (int) Math.floor(timesteps[i]);
+            int high = Math.min(low + 1, alphas.length - 1);
+            double fraction = timesteps[i] - low;
+            sigmas[i] = (float) (sigma(alphas[low]) * (1 - fraction) + sigma(alphas[high]) * fraction);
         }
-        sigmas[steps] = 0f;
-        return sigmas;
+        float max = sigmas[0];
+        this.initNoiseSigma = "leading".equals(config.timestepSpacing())
+                ? (float) Math.sqrt(max * max + 1)
+                : max;
+    }
+
+    private static double sigma(double alpha) {
+        return Math.sqrt((1 - alpha) / alpha);
     }
 
     @Override
-    public FloatLatents step(FloatLatents latents, FloatLatents modelOutput, float sigma, float sigmaPrev) {
-        float[][][][] out = SchedulerMath.eulerStep(latents.array(), modelOutput.array()[0], sigma, sigmaPrev);
-        return FloatLatents.of(out);
+    public int steps() {
+        return timesteps.length;
+    }
+
+    @Override
+    public float timestep(int i) {
+        return (float) timesteps[i];
+    }
+
+    @Override
+    public float initNoiseSigma() {
+        return initNoiseSigma;
+    }
+
+    @Override
+    public float inputScale(int i) {
+        return (float) (1.0 / Math.sqrt(sigmas[i] * sigmas[i] + 1.0));
+    }
+
+    @Override
+    public void step(int i, float[] latents, float[] noise) {
+        float dt = sigmas[i + 1] - sigmas[i];
+        for (int k = 0; k < latents.length; k++) {
+            latents[k] += dt * noise[k];
+        }
     }
 }

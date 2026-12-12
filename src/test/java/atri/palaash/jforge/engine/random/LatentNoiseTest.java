@@ -2,46 +2,27 @@ package atri.palaash.jforge.engine.random;
 
 import org.junit.jupiter.api.Test;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 
 class LatentNoiseTest {
 
     @Test
-    void sameSeedProducesIdenticalLatents() {
-        float[][][][] a = LatentNoise.randomLatents(42, 4, 8, 8);
-        float[][][][] b = LatentNoise.randomLatents(42, 4, 8, 8);
-        for (int c = 0; c < 4; c++) {
-            for (int y = 0; y < 8; y++) {
-                for (int x = 0; x < 8; x++) {
-                    assertEquals(a[0][c][y][x], b[0][c][y][x]);
-                }
-            }
-        }
+    void sameSeedGivesTheSameNoise() {
+        assertArrayEquals(LatentNoise.gaussian(42, 256), LatentNoise.gaussian(42, 256));
     }
 
     @Test
-    void differentSeedsProduceDifferentLatents() {
-        float[][][][] a = LatentNoise.randomLatents(1, 4, 8, 8);
-        float[][][][] b = LatentNoise.randomLatents(2, 4, 8, 8);
-        boolean differs = false;
-        outer:
-        for (int c = 0; c < 4; c++) {
-            for (int y = 0; y < 8; y++) {
-                for (int x = 0; x < 8; x++) {
-                    if (a[0][c][y][x] != b[0][c][y][x]) {
-                        differs = true;
-                        break outer;
-                    }
-                }
-            }
-        }
-        assertTrue(differs, "different seeds should produce different noise");
+    void differentSeedsDiffer() {
+        assertFalse(java.util.Arrays.equals(LatentNoise.gaussian(1, 256), LatentNoise.gaussian(2, 256)));
     }
 
     @Test
-    void channelCountRespected() {
-        float[][][][] latents = LatentNoise.randomLatents(7, 16, 8, 8);
-        assertEquals(16, latents[0].length);
+    void followsJavaRandomSoSavedSeedsStillReproduce() {
+        java.util.Random random = new java.util.Random(7);
+        float[] noise = LatentNoise.gaussian(7, 2);
+        assertEquals((float) random.nextGaussian(), noise[0]);
+        assertEquals((float) random.nextGaussian(), noise[1]);
     }
 }

@@ -42,9 +42,8 @@ public final class PreflightedInferenceService implements InferenceService {
         ModelDescriptor model = request.model();
         if (model != null) {
             long base = Math.max(0, baseBytes.applyAsLong(model));
-            // The legacy request carries the denoising step count in its batch
-            // slot, and the window renders one image per run.
-            MemoryEstimate estimate = memory.estimate(base, request.width(), request.height(), 1, request.batch());
+            // The window renders one image per run.
+            MemoryEstimate estimate = memory.estimate(base, request.width(), request.height(), 1, request.steps());
             if (!memory.canFit(estimate)) {
                 return CompletableFuture.completedFuture(InferenceResult.fail(String.format(
                         "Estimated %d MB needed, more than the %d MB this machine may use (%s). "

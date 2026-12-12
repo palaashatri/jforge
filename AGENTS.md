@@ -4,20 +4,16 @@ JForge is a Java 21 Swing desktop app (plus a headless CLI and an embeddable Jav
 
 The long-term product brief ("competitive with Draw Things") is [`docs/PRODUCT_GOAL.txt`](docs/PRODUCT_GOAL.txt). It describes the destination, not the current state.
 
-## Current state (2026-12-05, with PR #12)
+## Current state (2026-12-11, after the audit fixes for #15–#38)
 
 What is real and wired into the app:
-- Per-architecture pipelines (`inference/Sd15OnnxPipeline`, `SdTurbo…`, `SdxlBase…`, `SdxlTurbo…`, `Sd3OnnxPipeline`, `RealEsrganOnnxPipeline`) behind `GenericOnnxService` (now ~600 lines), shared scheduler math with golden tests, deterministic seeds, typed `GenerationRequest`.
-- `api/JForge` facade, `cli/JForgeCli`, the workspace UI (`ui/workspace`, design tokens, command palette, status bar) and the layer canvas.
+- One text-to-image loop (`inference/DiffusionPipeline` + `TextConditioning`) driven by `model/Architecture`, with schedulers in `engine/scheduler`; `UpscalePipeline` for Real-ESRGAN.
+- SD 1.5, SD Turbo and Real-ESRGAN were run on CPU with real weights on 2026-12-11. The SD 1.5 and SD Turbo outputs matched a Diffusers-based reference fed the same noise (mean pixel difference under 0.1/255).
+- `api/JForge` facade, `cli/JForgeCli`, the workspace UI and the layer canvas.
 - `hardware/HardwareMatrix`: every GPU is `unverified` because no hardware run exists; `jforge hardware` prints that table.
-- CI runs `mvn test` on Linux (under Xvfb), Windows and macOS and builds the universal and NVIDIA jars. The suite has 184 tests locally; the Windows runner skips the 7 that need FFmpeg or `sh`.
-- `TRUTH.md` scores 36.5/100 with a per-point table; the old 100/100 table is historical (see the correction at the top of `TRUTH.md`).
+- CI runs `mvn test` on Linux (under Xvfb), Windows and macOS and builds the universal and NVIDIA jars.
 
-What is real but unverified: **no test or recorded run loads a model**, so text-to-image and upscaling are wired without proof of output; no GPU execution provider has been run.
-
-What exists only as unwired scaffolding — **no code outside its own package uses it**:
-- `lora/`, `control/` (ControlNet), `training/`, `script/`, `model/ingest` (safetensors and Diffusers parsers), `server/WorkerRegistry`, `storage/Checksum`.
-- `FluxPipeline`, `QwenImagePipeline`, `ZImagePipeline` and `VideoDiffusionPipeline` load a bundle and then return "execution wiring pending".
+What is wired but unverified: SDXL, SDXL Turbo and SD 3.5 have never been run (they need more memory than the test machine had); no GPU execution provider has been run; **no automated test loads a model**.
 
 Reachable now:
 - `java -jar jforge-*.jar <args>` dispatches to `JForgeCli`; no arguments still opens the GUI. `MainFrameTest` builds the real window on every test run.
@@ -51,12 +47,12 @@ Force an execution provider with `-Djforge.ep=cpu|coreml|cuda|tensorrt|directml|
 | `app/` | Desktop entry point |
 | `api/` | `JForge` facade, `GenerationRequest`/`Result`/`Manifest` |
 | `engine/` | Pipeline/scheduler/backend SPIs, scheduler math, latent noise, legacy bridge |
-| `inference/` | Per-architecture ONNX pipelines and `GenericOnnxService` |
-| `model/`, `storage/` | Registry, ingestion, Hugging Face download, storage, PyTorch→ONNX converter |
+| `inference/` | The diffusion and upscale pipelines, session cache and `GenericOnnxService` |
+| `model/`, `storage/` | Registry, architectures, Hugging Face download, storage, PyTorch→ONNX converter |
 | `tokenize/` | CLIP and T5 tokenizers |
 | `ui/` | MainFrame, workspace shell, design tokens, panels |
 | `cli/` | Headless CLI |
-| everything else | Scaffolding — see "Current state" |
+| everything else | Canvas, video, workflow, Comfy, plugin, server, memory and hardware support used by the CLI or UI |
 
 ## Rules
 

@@ -32,8 +32,7 @@ import java.util.Map;
 public class PromptLibraryPanel extends JPanel {
 
     /** Path to the JSON file where presets are saved. */
-    private static final Path PERSIST_PATH = Path.of(
-            System.getProperty("user.home"), ".jforge-models", "library.json");
+    private static final Path PERSIST_PATH = atri.palaash.jforge.storage.ModelStorage.defaultRoot().resolve(java.nio.file.Path.of("library.json"));
     /** Shared Jackson mapper for reading and writing the JSON library file. */
     private static final ObjectMapper MAPPER = new ObjectMapper()
             .enable(SerializationFeature.INDENT_OUTPUT);

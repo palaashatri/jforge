@@ -86,7 +86,7 @@ class GenericOnnxServiceTest {
             "None",
             false,
             "",
-            false
+            "cpu"
         )).join();
 
         assertFalse(result.success());
@@ -121,7 +121,7 @@ class GenericOnnxServiceTest {
             "None",
             false,
             "",
-            false
+            "cpu"
         )).join();
 
         assertFalse(result.success());

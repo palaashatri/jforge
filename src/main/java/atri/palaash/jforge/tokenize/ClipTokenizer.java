@@ -6,12 +6,14 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
@@ -22,8 +24,9 @@ import java.util.regex.Pattern;
  * text encoders.
  * <p>
  * Reads standard HuggingFace vocabulary (vocab.json) and merge (merges.txt)
- * files. Implements GPT-2 style pre-tokenisation (splitting on contractions,
- * letters, numbers, and punctuation), then applies BPE merge rules. Caches
+ * files. Follows OpenAI CLIP: lower-case, split on contractions, letter runs,
+ * single digits and punctuation runs, then BPE where the last symbol of each
+ * piece carries the {@code </w>} end-of-word marker. Caches
  * recent BPE results in an LRU cache to accelerate repeated calls.
  *
  * <p>Immutable after {@link #load}; encode is thread-safe (the LRU cache is
@@ -34,7 +37,8 @@ public final class ClipTokenizer implements TextTokenizer {
 
     private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
     private static final Pattern TOKEN_PATTERN = Pattern.compile(
-            "'s|'t|'re|'ve|'m|'ll|'d| ?\\p{L}+| ?\\p{N}+| ?[^\\s\\p{L}\\p{N}]+|\\s+(?!\\S)|\\s+");
+            "'s|'t|'re|'ve|'m|'ll|'d|\\p{L}+|\\p{N}|[^\\s\\p{L}\\p{N}]+");
+    private static final String END_OF_WORD = "</w>";
 
     private final Map<String, Integer> vocab;
     private final Map<String, Integer> merges;
@@ -48,12 +52,15 @@ public final class ClipTokenizer implements TextTokenizer {
     private final int bos;
     private final int eos;
 
-    private ClipTokenizer(Map<String, Integer> vocab, Map<String, Integer> merges) {
+    private final int pad;
+
+    private ClipTokenizer(Map<String, Integer> vocab, Map<String, Integer> merges, String padToken) {
         this.vocab = vocab;
         this.merges = merges;
         this.byteEncoder = bytesToUnicode();
         this.bos = vocab.getOrDefault("<|startoftext|>", 49406);
         this.eos = vocab.getOrDefault("<|endoftext|>", 49407);
+        this.pad = padToken == null ? eos : vocab.getOrDefault(padToken, eos);
     }
 
     /**
@@ -78,14 +85,33 @@ public final class ClipTokenizer implements TextTokenizer {
             }
             ranks.put(trimmed, rank++);
         }
-        return new ClipTokenizer(vocab, ranks);
+        return new ClipTokenizer(vocab, ranks, readPadToken(vocabPath));
+    }
+
+    /**
+     * SD 1.x pads with the end-of-text token, but SD 2.x and SDXL's second
+     * tokenizer pad with "!". The model's tokenizer config says which.
+     */
+    private static String readPadToken(Path vocabPath) throws java.io.IOException {
+        for (String name : List.of("tokenizer_config.json", "special_tokens_map.json")) {
+            Path file = vocabPath.resolveSibling(name);
+            if (Files.isRegularFile(file)) {
+                var node = OBJECT_MAPPER.readTree(file.toFile()).path("pad_token");
+                String token = node.isTextual() ? node.asText() : node.path("content").asText(null);
+                if (token != null) {
+                    return token;
+                }
+            }
+        }
+        return null;
     }
 
     @Override
     public long[] encode(String text, int maxLength) {
         List<Integer> ids = new ArrayList<>();
         ids.add(bos);
-        String normalized = text == null ? "" : text.toLowerCase();
+        String normalized = text == null ? ""
+                : Normalizer.normalize(text, Normalizer.Form.NFC).toLowerCase(Locale.ROOT);
         Matcher matcher = TOKEN_PATTERN.matcher(normalized);
         while (matcher.find()) {
             String token = matcher.group();
@@ -105,10 +131,14 @@ public final class ClipTokenizer implements TextTokenizer {
                 break;
             }
         }
+        // Keep room for the end token when the prompt is too long.
+        while (ids.size() > maxLength - 1) {
+            ids.remove(ids.size() - 1);
+        }
         ids.add(eos);
         long[] out = new long[maxLength];
-        Arrays.fill(out, eos);
-        for (int i = 0; i < Math.min(maxLength, ids.size()); i++) {
+        Arrays.fill(out, pad);
+        for (int i = 0; i < ids.size(); i++) {
             out[i] = ids.get(i);
         }
         return out;
@@ -124,8 +154,9 @@ public final class ClipTokenizer implements TextTokenizer {
         for (int i = 0; i < token.length(); i++) {
             word.add(String.valueOf(token.charAt(i)));
         }
+        word.set(word.size() - 1, word.get(word.size() - 1) + END_OF_WORD);
         if (word.size() == 1) {
-            return token;
+            return word.get(0);
         }
 
         Set<String> pairs = getPairs(word);

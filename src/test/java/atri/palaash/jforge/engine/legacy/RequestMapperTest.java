@@ -21,16 +21,14 @@ class RequestMapperTest {
             "text-image/stable-diffusion-v15/unet/model.onnx", "http://x", "");
 
     @Test
-    void mapsStepsIntoLegacyBatchSlot() {
+    void keepsStepsAndBatchSizeSeparate() {
         GenerationRequest req = GenerationRequest.builder()
                 .model("sd_v15_onnx").prompt("a cat").steps(24).batchSize(1)
                 .seed(7).width(512).height(512).cfgScale(6.5).build();
 
         InferenceRequest legacy = RequestMapper.toInferenceRequest(req, MODEL, null, null);
 
-        // The typed step count must land in the legacy "batch" slot, which
-        // every legacy pipeline reads as its denoising step count.
-        assertEquals(24, legacy.batch());
+        assertEquals(24, legacy.steps());
         assertEquals(24, req.steps());
         assertEquals(1, req.batchSize());
     }
@@ -45,7 +43,7 @@ class RequestMapperTest {
         InferenceRequest legacy = RequestMapper.toInferenceRequest(req, MODEL, null, null);
         assertEquals("p", legacy.prompt());
         assertEquals("n", legacy.negativePrompt());
-        assertEquals(7.0, legacy.promptWeight());
+        assertEquals(7.0, legacy.guidanceScale());
         assertEquals(1L, legacy.seed());
         assertEquals(512, legacy.width());
         assertEquals(512, legacy.height());
@@ -65,16 +63,20 @@ class RequestMapperTest {
     }
 
     @Test
-    void preferGpuFromBackendHint() {
-        GenerationRequest cpu = GenerationRequest.builder()
-                .model("m").prompt("p").steps(20).batchSize(1).seed(1)
-                .width(512).height(512).backendId("ort-cpu").build();
-        assertFalse(RequestMapper.toInferenceRequest(cpu, MODEL, null, null).preferGpu());
+    void backendDefaultsToAutomaticAndHonoursExplicitChoices() {
+        assertEquals("auto", backendOf(null));
+        assertEquals("cpu", backendOf("ort-cpu"));
+        assertEquals("cuda", backendOf("ort-cuda"));
+        assertEquals("coreml", backendOf("coreml"));
+        assertEquals("directml", backendOf("directml"));
+        assertEquals("tensorrt", backendOf("tensorrt"));
+    }
 
-        GenerationRequest gpu = GenerationRequest.builder()
+    private static String backendOf(String id) {
+        GenerationRequest request = GenerationRequest.builder()
                 .model("m").prompt("p").steps(20).batchSize(1).seed(1)
-                .width(512).height(512).backendId("ort-cuda").deviceId("cuda:0").build();
-        assertTrue(RequestMapper.toInferenceRequest(gpu, MODEL, null, null).preferGpu());
+                .width(512).height(512).backendId(id).build();
+        return RequestMapper.toInferenceRequest(request, MODEL, null, null).backend();
     }
 
     @Test

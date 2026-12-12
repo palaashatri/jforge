@@ -32,13 +32,13 @@ public class ToolRail extends JPanel {
     private void addButton(String glyph, String tooltip, Tool tool) {
         JButton b = new JButton(glyph);
         b.setToolTipText(tooltip);
-        b.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 14));
+        b.setMargin(new Insets(0, 0, 0, 0));
+        b.putClientProperty(Tool.class, tool);
+        b.setFont(new Font(Font.DIALOG, Font.PLAIN, 14));
         b.setFocusPainted(false);
-        b.setBorderPainted(false);
         b.setContentAreaFilled(false);
         b.setOpaque(true);
-        b.setBackground(tool == selected ? DesignTokens.bgSelected() : DesignTokens.bgSurface());
-        b.setForeground(tool == selected ? Color.WHITE : DesignTokens.fgMuted());
+        mark(b, tool != null && tool == selected);
         b.setAlignmentX(Component.CENTER_ALIGNMENT);
         b.setMaximumSize(new Dimension(32, 32));
         b.setPreferredSize(new Dimension(32, 32));
@@ -54,13 +54,21 @@ public class ToolRail extends JPanel {
         add(Box.createVerticalStrut(4));
     }
 
+    /** Look-and-feels ignore a background on flat buttons, so the border carries the selection. */
+    private static void mark(JButton b, boolean selected) {
+        b.setBorderPainted(true);
+        b.setBorder(selected
+                ? BorderFactory.createLineBorder(DesignTokens.bgSelected(), 2, true)
+                : BorderFactory.createEmptyBorder(2, 2, 2, 2));
+        b.setBackground(DesignTokens.bgSurface());
+        b.setForeground(selected ? DesignTokens.fgPrimary() : DesignTokens.fgMuted());
+    }
+
     private void refreshSelection() {
         for (Component c : getComponents()) {
             if (c instanceof JButton b) {
-                String tip = b.getToolTipText();
-                boolean isSel = tip != null && tip.contains(selected.name());
-                b.setBackground(isSel ? DesignTokens.bgSelected() : DesignTokens.bgSurface());
-                b.setForeground(isSel ? Color.WHITE : DesignTokens.fgMuted());
+                boolean isSel = b.getClientProperty(Tool.class) == selected;
+                mark(b, isSel);
             }
         }
         repaint();

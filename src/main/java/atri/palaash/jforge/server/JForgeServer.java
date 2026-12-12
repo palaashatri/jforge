@@ -22,15 +22,70 @@ public final class JForgeServer implements AutoCloseable {
     private final ObjectMapper mapper = new ObjectMapper();
     private final int port;
 
+    private static final int MAX_BODY_BYTES = 64 * 1024;
+
+    private final String token;
+    private final boolean loopbackOnly;
+
+    /** Listen on this machine only. */
     public JForgeServer(JForge forge, int port) throws IOException {
+        this(forge, "127.0.0.1", port, null);
+    }
+
+    /**
+     * @param host  address to bind; anything other than loopback requires a token
+     * @param token if set, every request needs {@code Authorization: Bearer <token>}
+     */
+    public JForgeServer(JForge forge, String host, int port, String token) throws IOException {
         this.forge = forge;
         this.port = port;
-        this.server = HttpServer.create(new InetSocketAddress(port), 0);
+        this.token = token == null || token.isBlank() ? null : token;
+        InetSocketAddress address = new InetSocketAddress(java.net.InetAddress.getByName(host), port);
+        this.loopbackOnly = address.getAddress().isLoopbackAddress();
+        if (!loopbackOnly && this.token == null) {
+            throw new IllegalArgumentException("Binding to " + host + " requires --token or JFORGE_TOKEN");
+        }
+        this.server = HttpServer.create(address, 0);
         server.setExecutor(Executors.newVirtualThreadPerTaskExecutor());
-        server.createContext("/api/version", this::handleVersion);
-        server.createContext("/api/models", this::handleModels);
-        server.createContext("/api/generate", this::handleGenerate);
-        server.createContext("/api/status", this::handleStatus);
+        route("/api/version", this::handleVersion);
+        route("/api/models", this::handleModels);
+        route("/api/generate", this::handleGenerate);
+        route("/api/status", this::handleStatus);
+    }
+
+    /**
+     * Browser pages must not be able to drive the engine: any Origin other than
+     * a loopback one is refused, and on loopback the Host header must name
+     * loopback too, which defeats DNS rebinding.
+     */
+    private void route(String path, com.sun.net.httpserver.HttpHandler handler) {
+        server.createContext(path, ex -> {
+            var headers = ex.getRequestHeaders();
+            String origin = headers.getFirst("Origin");
+            if (origin != null && !isLoopbackName(hostOf(origin))) {
+                sendJson(ex, 403, Map.of("error", "cross-origin requests are not allowed"));
+            } else if (loopbackOnly && !isLoopbackName(hostOf("http://" + headers.getFirst("Host")))) {
+                sendJson(ex, 403, Map.of("error", "unexpected Host header"));
+            } else if (token != null && !java.security.MessageDigest.isEqual(
+                    ("Bearer " + token).getBytes(StandardCharsets.UTF_8),
+                    String.valueOf(headers.getFirst("Authorization")).getBytes(StandardCharsets.UTF_8))) {
+                sendJson(ex, 401, Map.of("error", "missing or wrong token"));
+            } else {
+                handler.handle(ex);
+            }
+        });
+    }
+
+    private static String hostOf(String url) {
+        try {
+            return java.net.URI.create(url).getHost();
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+    }
+
+    private static boolean isLoopbackName(String host) {
+        return "localhost".equalsIgnoreCase(host) || "127.0.0.1".equals(host) || "[::1]".equals(host);
     }
 
     public void start() { server.start(); }
@@ -55,13 +110,33 @@ public final class JForgeServer implements AutoCloseable {
 
     private void handleGenerate(HttpExchange ex) throws IOException {
         if (!"POST".equals(ex.getRequestMethod())) { sendJson(ex, 405, Map.of("error", "POST only")); return; }
-        String body = new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+        String type = ex.getRequestHeaders().getFirst("Content-Type");
+        if (type == null || !type.toLowerCase(java.util.Locale.ROOT).startsWith("application/json")) {
+            sendJson(ex, 415, Map.of("error", "Content-Type must be application/json"));
+            return;
+        }
+        byte[] raw = ex.getRequestBody().readNBytes(MAX_BODY_BYTES + 1);
+        if (raw.length > MAX_BODY_BYTES) {
+            sendJson(ex, 413, Map.of("error", "request body too large"));
+            return;
+        }
+        String body = new String(raw, StandardCharsets.UTF_8);
         try {
             Map<String, Object> req = mapper.readValue(body, new com.fasterxml.jackson.core.type.TypeReference<Map<String, Object>>() {});
             String model = (String) req.getOrDefault("model", "");
             String prompt = (String) req.getOrDefault("prompt", "");
-            int steps = req.get("steps") instanceof Number n ? n.intValue() : 20;
-            GenerationRequest genReq = GenerationRequest.builder().model(model).prompt(prompt).steps(steps).build();
+            GenerationRequest.Builder builder = forge.requestFor(model).prompt(prompt)
+                    .negativePrompt((String) req.getOrDefault("negative_prompt", ""));
+            if (req.get("steps") instanceof Number n) {
+                builder.steps(n.intValue());
+            }
+            if (req.get("cfg") instanceof Number n) {
+                builder.cfgScale(n.doubleValue());
+            }
+            if (req.get("seed") instanceof Number n) {
+                builder.seed(n.longValue());
+            }
+            GenerationRequest genReq = builder.build();
             GenerationResult result = forge.generate(genReq);
             if (result.success()) {
                 sendJson(ex, 200, Map.of("success", true, "images", result.images().stream().map(i -> i.path().toString()).toList()));

@@ -55,7 +55,7 @@ class LegacyInferencePipelineTest {
         InferenceService stub = request -> {
             calls.incrementAndGet();
             assertEquals(20L, request.seed());
-            assertEquals(20, request.batch(), "legacy batch slot must carry the step count");
+            assertEquals(20, request.steps(), "the step count must reach the engine");
             return CompletableFuture.completedFuture(
                     InferenceResult.ok(artifact.toString(), "done", artifact.toString(), "image/png"));
         };

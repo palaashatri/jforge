@@ -16,6 +16,7 @@ import atri.palaash.jforge.video.VideoEncoder;
 import atri.palaash.jforge.video.VideoTimeline;
 import atri.palaash.jforge.workflow.WorkflowGraph;
 
+import atri.palaash.jforge.inference.ExecutionProviders;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -118,31 +119,26 @@ public final class JForgeCli {
     private int generate(JForge forge, String[] args) {
         String model = value(args, "model", null);
         String prompt = value(args, "prompt", "");
-        int steps = intValue(args, "steps", 20);
-        int seed = intValue(args, "seed", -1);
-        int width = intValue(args, "width", 512);
-        int height = intValue(args, "height", 512);
 
         if (model == null) {
-            System.out.println("Usage: jforge generate --model <id> --prompt \"...\" [--steps N] [--seed N] [--width N] [--height N]");
+            System.out.println("Usage: jforge generate --model <id> --prompt \"...\" [--negative \"...\"] "
+                    + "[--steps N] [--cfg X] [--seed N] [--width N] [--height N] [--backend NAME]");
             System.out.println("Known models:");
             forge.registry().allModels().forEach(d -> System.out.println("  " + d.id()));
             return 1;
         }
 
-        GenerationRequest.Builder builder = GenerationRequest.builder()
-                .model(model)
-                .prompt(prompt)
-                .steps(steps)
-                .width(width)
-                .height(height);
-        if (seed >= 0) {
-            builder.seed(seed);
+        GenerationRequest request;
+        try {
+            request = generateRequest(forge.requestFor(model), args);
+        } catch (IllegalArgumentException e) {
+            System.out.println("[jforge] " + e.getMessage());
+            return 1;
         }
 
         System.out.println("[jforge] Generating: " + prompt);
         long start = System.nanoTime();
-        GenerationResult result = forge.generate(builder.build());
+        GenerationResult result = forge.generate(request);
         long elapsedMs = (System.nanoTime() - start) / 1_000_000;
 
         if (result.success()) {
@@ -191,10 +187,52 @@ public final class JForgeCli {
      * Pure request factory for the upscale path: routes an input image
      * through the typed API; the legacy engine dispatches by model id.
      */
+    /** Apply the command line to a builder that already holds the model's defaults. */
+    static GenerationRequest generateRequest(GenerationRequest.Builder builder, String[] args) {
+        builder.prompt(value(args, "prompt", ""))
+                .negativePrompt(value(args, "negative", ""));
+        if (value(args, "steps", null) != null) {
+            builder.steps(intValue(args, "steps", 20));
+        }
+        if (value(args, "width", null) != null) {
+            builder.width(intValue(args, "width", 512));
+        }
+        if (value(args, "height", null) != null) {
+            builder.height(intValue(args, "height", 512));
+        }
+        String cfg = value(args, "cfg", null);
+        if (cfg != null) {
+            builder.cfgScale(Double.parseDouble(cfg));
+        }
+        int seed = intValue(args, "seed", -1);
+        if (seed >= 0) {
+            builder.seed(seed);
+        }
+        String backend = value(args, "backend", null);
+        if (backend != null) {
+            builder.backendId(ExecutionProviders.normalize(backend));
+        }
+        return builder.build();
+    }
+
     static GenerationRequest upscaleRequest(String modelId, Path image, int width, int height) {
+        // Without an explicit size, keep the picture's shape at 4x, as the desktop's "Auto" does.
+        if (width <= 0 || height <= 0) {
+            try {
+                java.awt.image.BufferedImage source = javax.imageio.ImageIO.read(image.toFile());
+                if (source != null) {
+                    double aspect = (double) source.getWidth() / source.getHeight();
+                    int w = width > 0 ? width : height > 0 ? (int) Math.round(height * aspect) : source.getWidth() * 4;
+                    height = height > 0 ? height : width > 0 ? (int) Math.round(width / aspect) : source.getHeight() * 4;
+                    width = w;
+                }
+            } catch (IOException unreadable) {
+                // The engine reports an unreadable input with a clearer message.
+            }
+        }
         GenerationRequest.Builder builder = GenerationRequest.builder()
                 .model(modelId)
-                .inputImage(new ImageInput(image, width, height))
+                .inputImage(new ImageInput(image, Math.max(0, width), Math.max(0, height)))
                 .width(width > 0 ? width : 512)
                 .height(height > 0 ? height : 512);
         return builder.build();
@@ -351,9 +389,12 @@ public final class JForgeCli {
 
     private int serve(JForge forge, String[] args) {
         int port = intValue(args, "port", 8080);
-        try (JForgeServer server = new JForgeServer(forge, port)) {
+        String host = value(args, "host", "127.0.0.1");
+        String token = value(args, "token", System.getenv("JFORGE_TOKEN"));
+        try (JForgeServer server = new JForgeServer(forge, host, port, token)) {
             server.start();
-            System.out.println("[jforge] REST server listening on http://127.0.0.1:" + server.port());
+            System.out.println("[jforge] REST server listening on http://" + host + ":" + server.port()
+                    + (token == null || token.isBlank() ? "" : " (token required)"));
             CountDownLatch stopped = new CountDownLatch(1);
             Runtime.getRuntime().addShutdownHook(new Thread(stopped::countDown));
             stopped.await();
@@ -361,7 +402,7 @@ public final class JForgeCli {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return 0;
-        } catch (IOException e) {
+        } catch (IOException | IllegalArgumentException e) {
             System.out.println("[jforge] Could not start server: " + e.getMessage());
             return 1;
         }
@@ -400,14 +441,17 @@ public final class JForgeCli {
         System.out.println("  jforge benchmark --model <id> [--steps N] [--runs N] [--width N] [--height N]");
         System.out.println("  jforge workflow validate --file <workflow.json>");
         System.out.println("  jforge comfy import|export --file <in.json> --out <out.json>");
-        System.out.println("  jforge serve [--port N]");
+        System.out.println("  jforge serve [--port N] [--host ADDR --token SECRET]");
         System.out.println("  jforge hardware");
         System.out.println("  jforge plugin list");
         System.out.println();
         System.out.println("Options:");
-        System.out.println("  --steps N   denoising steps (default 20)");
-        System.out.println("  --seed N    deterministic seed (default: random)");
-        System.out.println("  --width N   output width (default 512)");
-        System.out.println("  --height N  output height (default 512)");
+        System.out.println("  --steps N       denoising steps (default: the model's usual count)");
+        System.out.println("  --cfg X         guidance scale (default: the model's usual value)");
+        System.out.println("  --negative TXT  what to avoid");
+        System.out.println("  --backend NAME  " + String.join("|", ExecutionProviders.BACKENDS) + " (default auto)");
+        System.out.println("  --seed N        deterministic seed (default: random)");
+        System.out.println("  --width N       output width (default: the model's native size)");
+        System.out.println("  --height N      output height (default: the model's native size)");
     }
 }

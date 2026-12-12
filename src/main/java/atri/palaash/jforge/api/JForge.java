@@ -12,6 +12,8 @@ import atri.palaash.jforge.memory.MemoryEstimate;
 import atri.palaash.jforge.memory.MemoryManager;
 import atri.palaash.jforge.model.ModelDescriptor;
 import atri.palaash.jforge.model.ModelRegistry;
+import atri.palaash.jforge.model.Architecture;
+import atri.palaash.jforge.storage.ModelFiles;
 import atri.palaash.jforge.storage.ModelStorage;
 
 import java.io.IOException;
@@ -43,13 +45,15 @@ import java.util.concurrent.Executors;
 public final class JForge implements AutoCloseable {
 
     private final ModelRegistry registry;
+    private final ModelStorage storage;
     private final ExecutorService executor;
     private final LegacyInferencePipeline pipeline;
     private final MemoryManager memoryManager;
 
-    private JForge(ModelRegistry registry, ExecutorService executor,
+    private JForge(ModelRegistry registry, ModelStorage storage, ExecutorService executor,
                    LegacyInferencePipeline pipeline, MemoryManager memoryManager) {
         this.registry = registry;
+        this.storage = storage;
         this.executor = executor;
         this.pipeline = pipeline;
         this.memoryManager = memoryManager;
@@ -62,7 +66,7 @@ public final class JForge implements AutoCloseable {
      * @throws IOException if the model root cannot be created
      */
     public static JForge create() throws IOException {
-        return create(defaultModelRoot());
+        return create(new ModelStorage(), physicalMemoryBytes());
     }
 
     /**
@@ -84,10 +88,13 @@ public final class JForge implements AutoCloseable {
      * model that fits in the machine's memory.
      */
     static JForge create(Path modelRoot, long memoryBudgetBytes) throws IOException {
-        Files.createDirectories(modelRoot);
+        return create(new ModelStorage(modelRoot), memoryBudgetBytes);
+    }
+
+    private static JForge create(ModelStorage storage, long memoryBudgetBytes) throws IOException {
+        Files.createDirectories(storage.root());
         ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
         ModelRegistry registry = new ModelRegistry();
-        ModelStorage storage = new ModelStorage(modelRoot);
         GenericOnnxService delegate = new GenericOnnxService(
                 atri.palaash.jforge.model.TaskType.TEXT_TO_IMAGE, storage, executor);
         InferenceService service = delegate;
@@ -96,7 +103,7 @@ public final class JForge implements AutoCloseable {
                         .filter(d -> d.id().equals(bundle.id()))
                         .findFirst()
                         .orElse(null));
-        return new JForge(registry, executor, pipeline, new MemoryManager(memoryBudgetBytes));
+        return new JForge(registry, storage, executor, pipeline, new MemoryManager(memoryBudgetBytes));
     }
 
     /**
@@ -162,8 +169,9 @@ public final class JForge implements AutoCloseable {
                     + request.modelId() + "'. Run 'jforge model list' to see registered models.");
         }
         ModelBundle bundle = bundleFor(descriptor, request);
-        long baseBytes = descriptor.fileSizeBytes() > 0
-                ? descriptor.fileSizeBytes()
+        long onDisk = ModelFiles.bundleBytes(storage.modelPath(descriptor));
+        long baseBytes = onDisk > 0 ? onDisk
+                : descriptor.fileSizeBytes() > 0 ? descriptor.fileSizeBytes()
                 : MemoryManager.parseMemory(bundle.minimumMemory());
         MemoryEstimate estimate = memoryManager.estimate(baseBytes, request);
         if (!memoryManager.canFit(estimate)) {
@@ -180,6 +188,25 @@ public final class JForge implements AutoCloseable {
         } catch (Exception e) {
             return GenerationResult.fail(request.modelId(), messageOf(e));
         }
+    }
+
+    /**
+     * A builder already set to the model's usual step count, size and guidance.
+     *
+     * @param modelId a registered model id; unknown ids get the builder's own defaults
+     * @return the builder
+     */
+    public GenerationRequest.Builder requestFor(String modelId) {
+        GenerationRequest.Builder builder = GenerationRequest.builder().model(modelId);
+        ModelDescriptor descriptor = findDescriptor(modelId);
+        if (descriptor != null && descriptor.taskType() == atri.palaash.jforge.model.TaskType.TEXT_TO_IMAGE) {
+            Architecture architecture = Architecture.detect(descriptor, storage.modelPath(descriptor));
+            builder.steps(architecture.defaultSteps())
+                    .width(architecture.defaultSize())
+                    .height(architecture.defaultSize())
+                    .cfgScale(architecture.defaultGuidance());
+        }
+        return builder;
     }
 
     private ModelDescriptor findDescriptor(String modelId) {
@@ -222,10 +249,5 @@ public final class JForge implements AutoCloseable {
     @Override
     public void close() {
         executor.close();
-    }
-
-    private static Path defaultModelRoot() {
-        String home = System.getProperty("user.home", ".");
-        return Path.of(home, ".jforge", "models");
     }
 }

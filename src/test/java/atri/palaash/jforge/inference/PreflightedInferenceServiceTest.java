@@ -18,7 +18,7 @@ class PreflightedInferenceServiceTest {
 
     private static InferenceRequest request(int width, int height, int steps) {
         return new InferenceRequest(MODEL, "a cat", "", 7.0, 42, steps,
-                width, height, "", false, "", false);
+                width, height, "", false, "", "cpu");
     }
 
     private static InferenceService delegateThatRan(AtomicBoolean ran) {
@@ -76,7 +76,7 @@ class PreflightedInferenceServiceTest {
                 delegateThatRan(ran), new MemoryManager(1), model -> Long.MAX_VALUE);
 
         InferenceResult result = service.run(new InferenceRequest(
-                null, "a cat", "", 7.0, 42, 20, 512, 512, "", false, "", false)).join();
+                null, "a cat", "", 7.0, 42, 20, 512, 512, "", false, "", "cpu")).join();
 
         assertTrue(result.success());
         assertTrue(ran.get());

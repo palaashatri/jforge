@@ -31,8 +31,7 @@ import java.util.Map;
 public class HistoryPanel extends JPanel {
 
     /** Path to the JSON file on disk where history rows are stored. */
-    private static final Path PERSIST_PATH = Path.of(
-            System.getProperty("user.home"), ".jforge-models", "history.json");
+    private static final Path PERSIST_PATH = atri.palaash.jforge.storage.ModelStorage.defaultRoot().resolve(java.nio.file.Path.of("history.json"));
     /** Shared Jackson mapper, configured to produce pretty-printed JSON. */
     private static final ObjectMapper MAPPER = new ObjectMapper()
             .enable(SerializationFeature.INDENT_OUTPUT);
@@ -79,6 +78,11 @@ public class HistoryPanel extends JPanel {
         if (onEntryAdded != null) onEntryAdded.accept(entry);
     }
 
+    /** @return saved and new entries, newest first */
+    public List<HistoryEntry> entries() {
+        return List.copyOf(tableModel.rows);
+    }
+
     public int entryCount() { return tableModel.getRowCount(); }
 
     /* ---- persistence ---- */
@@ -90,17 +94,18 @@ public class HistoryPanel extends JPanel {
             // Convert each HistoryEntry into a plain map so Jackson can serialise it easily
             List<Map<String, Object>> list = new ArrayList<>();
             for (HistoryEntry e : tableModel.rows) {
-                list.add(Map.of(
-                        "timestamp", e.timestamp().toString(),
-                        "model", e.model(),
-                        "prompt", e.prompt(),
-                        "negativePrompt", e.negativePrompt(),
-                        "seed", e.seed(),
-                        "batch", e.batch(),
-                        "size", e.size(),
-                        "style", e.style(),
-                        "status", e.status(),
-                        "outputPath", e.outputPath() == null ? "" : e.outputPath()
+                list.add(Map.ofEntries(
+                        Map.entry("timestamp", e.timestamp().toString()),
+                        Map.entry("model", e.model()),
+                        Map.entry("prompt", e.prompt()),
+                        Map.entry("negativePrompt", e.negativePrompt()),
+                        Map.entry("seed", e.seed()),
+                        Map.entry("steps", e.steps()),
+                        Map.entry("guidance", e.guidance()),
+                        Map.entry("size", e.size()),
+                        Map.entry("style", e.style()),
+                        Map.entry("status", e.status()),
+                        Map.entry("outputPath", e.outputPath() == null ? "" : e.outputPath())
                 ));
             }
             MAPPER.writeValue(PERSIST_PATH.toFile(), list);
@@ -123,7 +128,8 @@ public class HistoryPanel extends JPanel {
                         (String) m.get("prompt"),
                         (String) m.getOrDefault("negativePrompt", ""),
                         ((Number) m.get("seed")).longValue(),
-                        ((Number) m.get("batch")).intValue(),
+                        ((Number) m.getOrDefault("steps", 0)).intValue(),
+                        ((Number) m.getOrDefault("guidance", 0)).doubleValue(),
                         (String) m.get("size"),
                         (String) m.getOrDefault("style", ""),
                         (String) m.get("status"),
@@ -146,7 +152,7 @@ public class HistoryPanel extends JPanel {
 
         /** Column header labels displayed in the table. */
         private final String[] columns = {
-                "Time", "Model", "Prompt", "Negative", "Seed", "Batch", "Size", "Style", "Status", "Output"
+                "Time", "Model", "Prompt", "Negative", "Seed", "Steps", "Size", "Style", "Status", "Output"
         };
         /** All history rows in display order (newest first). */
         final List<HistoryEntry> rows = new ArrayList<>();
@@ -197,7 +203,7 @@ public class HistoryPanel extends JPanel {
                 case 2 -> entry.prompt();
                 case 3 -> entry.negativePrompt();
                 case 4 -> entry.seed();
-                case 5 -> entry.batch();
+                case 5 -> entry.steps();
                 case 6 -> entry.size();
                 case 7 -> entry.style();
                 case 8 -> entry.status();

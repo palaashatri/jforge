@@ -126,10 +126,74 @@ jobs:
           path: target/${{ matrix.asset_name }}
           retention-days: 14
 
+  # ── Native installers (tags and manual runs only) ──────────────────
+  package:
+    name: Installer (${{ matrix.os_label }})
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-latest,  os_label: Linux,   system: linux }
+          - { runner: windows-latest, os_label: Windows, system: windows }
+          - { runner: macos-latest,   os_label: macOS,   system: darwin }
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      - name: Install .deb tooling
+        if: matrix.system == 'linux'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq fakeroot
+
+      - name: Work out the version
+        id: version
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            echo "value=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+          else
+            echo "value=1.0.0" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build fat JAR (CPU, plus CoreML on macOS)
+        shell: bash
+        run: mvn -B clean package -DskipTests -Dort.artifactId=onnxruntime -Djar.classifier=-universal
+
+      - name: Build the installer and app image
+        shell: bash
+        run: |
+          JAR=$(find target -maxdepth 1 -name "jforge-*-universal.jar" | head -1)
+          python3 scripts/package-installer.py --jar "$JAR" --version "${{ steps.version.outputs.value }}" \
+            --dest dist --require-native
+
+      - name: Collect release files
+        shell: bash
+        run: |
+          mkdir release-files
+          cp dist/*.msi dist/*.dmg dist/*.deb dist/*-app-image.zip release-files/ 2>/dev/null || true
+          ls -lh release-files
+          test -n "$(ls -A release-files)"
+
+      - name: Upload installers
+        uses: actions/upload-artifact@v4
+        with:
+          name: installer-${{ matrix.system }}
+          path: release-files/*
+          retention-days: 14
+
   # ── Release (only on version tags) ──────────────────────────────────
   release:
     name: Create Release
-    needs: build
+    needs: [build, package]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
@@ -142,10 +206,30 @@ jobs:
       - name: List artifacts
         run: ls -lh artifacts/
 
+      - name: Write checksums
+        run: cd artifacts && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
-          files: |
-            artifacts/jforge-universal.jar
-            artifacts/jforge-nvidia.jar
+          body: |
+            ## Downloads
+
+            | Platform | File |
+            | --- | --- |
+            | Windows | `JForge-*.msi` installer, or the `windows-app-image.zip` (unzip and run `JForge.exe`) |
+            | macOS (Apple silicon) | `JForge-*.dmg`, or the `darwin-app-image.zip` |
+            | Linux | `jforge_*.deb`, or the `linux-app-image.zip` (run `bin/JForge`) |
+            | Any OS with Java 21 | `jforge-universal.jar` (CPU, CoreML on macOS) or `jforge-nvidia.jar` (CUDA/TensorRT) |
+
+            No Java install is needed for the installers. Check downloads against `SHA256SUMS.txt`.
+
+            ## These builds are not code signed
+
+            Signing certificates cost money, so the installers are unsigned and your OS will warn on first launch.
+
+            - **Windows:** SmartScreen shows "Windows protected your PC". Choose *More info*, then *Run anyway*.
+            - **macOS:** Gatekeeper blocks the first open. Right-click the app and choose *Open*, or run `xattr -dr com.apple.quarantine /Applications/JForge.app`.
+            - **Linux:** no warning.
+          files: artifacts/*

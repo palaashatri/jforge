@@ -453,8 +453,7 @@ public class ImageUpscalePanel extends JPanel {
 
         CompletableFuture<?> downloadFuture;
         if (!modelDownloader.canDownload(model)) {
-            Path localPath = Path.of(System.getProperty("user.home"),
-                    ".jforge-models", model.relativePath());
+            Path localPath = modelStorage.modelPath(model);
             if (!Files.exists(localPath)) {
                 setRunning(false, "Model not found locally.");
                 appendLog("Model requires manual import. Open Models \u2192 Model Manager.");
@@ -477,13 +476,14 @@ public class ImageUpscalePanel extends JPanel {
 
         int[] outDims = resolveOutputDimensions();
         String resizeMethod = String.valueOf(resizeMethodBox.getSelectedItem());
+        String backend = gpuSupplier.getAsBoolean() ? "auto" : "cpu";
         downloadFuture.thenCompose(ignored -> {
             SwingUtilities.invokeLater(() -> setRunning(true, "Upscaling\u2026"));
             return inferenceService.run(new InferenceRequest(
-                    model, "", "", 1.0, 42, 1,
+                    model, "", "", 0, 42, 0,
                     outDims[0], outDims[1],
                     resizeMethod, true,
-                    inputImagePath, gpuSupplier.getAsBoolean(),
+                    inputImagePath, backend,
                     msg -> SwingUtilities.invokeLater(() -> {
                         setRunning(true, msg);
                         appendLog(msg);
@@ -679,8 +679,7 @@ public class ImageUpscalePanel extends JPanel {
      */
     public void openLogsFolder() {
         try {
-            Path logDir = Path.of(System.getProperty("user.home"),
-                    ".jforge-models", "outputs", "logs");
+            Path logDir = atri.palaash.jforge.storage.ModelStorage.defaultRoot().resolve(java.nio.file.Path.of("outputs", "logs"));
             Files.createDirectories(logDir);
             Desktop.getDesktop().open(logDir.toFile());
         } catch (Exception ex) {

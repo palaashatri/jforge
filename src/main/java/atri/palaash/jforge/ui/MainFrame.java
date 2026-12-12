@@ -6,18 +6,16 @@ import atri.palaash.jforge.model.ModelRegistry;
 import atri.palaash.jforge.model.TaskType;
 import atri.palaash.jforge.storage.ModelDownloader;
 import atri.palaash.jforge.storage.ModelStorage;
-import atri.palaash.jforge.engine.PipelineCapabilities;
 import atri.palaash.jforge.ui.console.DeveloperConsole;
-import atri.palaash.jforge.ui.inspector.InspectorController;
 import atri.palaash.jforge.ui.palette.CommandPalette;
 import atri.palaash.jforge.ui.workspace.CanvasPanel;
 import atri.palaash.jforge.ui.workspace.FilmstripPanel;
 import atri.palaash.jforge.ui.workspace.GenerationStatusBar;
-import atri.palaash.jforge.ui.workspace.InspectorPanel;
 import atri.palaash.jforge.ui.workspace.ToolRail;
 import atri.palaash.jforge.ui.workspace.WorkspaceShell;
 import atri.palaash.jforge.ui.design.DesignTokens;
 
+import javax.swing.JButton;
 import javax.swing.AbstractAction;
 import javax.swing.BorderFactory;
 import javax.swing.Box;
@@ -53,7 +51,6 @@ import java.awt.event.KeyEvent;
 import java.awt.event.ActionEvent;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.Collectors;
 
 /**
  * Main application window — Apple Human Interface Guidelines–inspired layout.
@@ -82,7 +79,6 @@ public class MainFrame extends JFrame {
     /* Workspace shell (M1) */
     private WorkspaceShell workspaceShell;
     private GenerationStatusBar generationStatusBar;
-    private InspectorController inspectorController;
     private DeveloperConsole developerConsole;
     private boolean devConsoleVisible = false;
 
@@ -91,7 +87,6 @@ public class MainFrame extends JFrame {
     private final ModelStorage storage;
     private final ModelDownloader downloader;
     private final Map<TaskType, InferenceService> services;
-    private final JLabel statusBarLabel;
 
     /* Sidebar lists */
     private JList<String> workflowList;
@@ -101,6 +96,7 @@ public class MainFrame extends JFrame {
 
     /* GPU state (shared across panels via supplier) */
     private boolean gpuEnabled = true;
+    private static final int FILMSTRIP_LIMIT = 30;
 
     /* Shared Runnable for navigating to Models panel */
     private final Runnable goToModels;
@@ -147,6 +143,7 @@ public class MainFrame extends JFrame {
         workflowList = new JList<>(workflowItems);
         workflowList.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         workflowList.setFixedCellHeight(32);
+        workflowList.setFixedCellWidth(168);
         workflowList.setCellRenderer(new SidebarRenderer());
         workflowList.setOpaque(false);
 
@@ -154,6 +151,7 @@ public class MainFrame extends JFrame {
         managementList = new JList<>(managementItems);
         managementList.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         managementList.setFixedCellHeight(32);
+        managementList.setFixedCellWidth(168);
         managementList.setCellRenderer(new SidebarRenderer());
         managementList.setOpaque(false);
 
@@ -172,67 +170,26 @@ public class MainFrame extends JFrame {
             }
         });
 
-        /* ── Status bar (created before workspace so lambda can capture it) ─ */
-        statusBarLabel = new JLabel(detectEpInfo());
-        statusBarLabel.setFont(DesignTokens.fontCaption());
-        statusBarLabel.setForeground(DesignTokens.fgMuted());
-        statusBarLabel.setBorder(BorderFactory.createCompoundBorder(
-                new SeparatorBorder(true),
-                BorderFactory.createEmptyBorder(4, 16, 4, 16)));
-
         JPanel legacySidebar = buildLegacySidebar();
 
-        /* ── Workspace shell (M1) ─────────────────────────────────── */
+        /* ── Workspace shell ───────────────────────────────────────── */
         workspaceShell = new WorkspaceShell(tool -> {
             workspaceShell.getCanvas().setTool(tool);
-            if (tool == ToolRail.Tool.SELECT) statusBarLabel.setText("Tool: Select — " + detectEpInfo());
-            else statusBarLabel.setText("Tool: " + tool + " — " + detectEpInfo());
+            showStatus("Tool: " + tool);
         });
-
-        /* Host the card content in the workspace center */
         workspaceShell.setCenterComponent(contentPanel);
-
-        /* Inspector: capability-driven collapsing sections (M1) */
-        inspectorController = new InspectorController();
-        try {
-            PipelineCapabilities defaultCaps = PipelineCapabilities.builder().build();
-            inspectorController.bindCapabilities(defaultCaps);
-        } catch (Exception ignored) {}
-        JPanel inspectorWrapper = new JPanel(new BorderLayout(0, 8));
-        inspectorWrapper.setBackground(DesignTokens.bgSurface());
-        inspectorWrapper.add(legacySidebar, BorderLayout.NORTH);
-        inspectorWrapper.add(inspectorController.getView(), BorderLayout.CENTER);
-        workspaceShell.setInspectorContent(inspectorWrapper);
-        workspaceShell.getFilmstrip().setInfo("History — generating shows here");
+        workspaceShell.setInspectorContent(textToImagePanel.settingsPanel());
         workspaceShell.getCanvas().setToolTipText("Canvas: drag to pan, wheel to zoom, double-click Fit");
-        if (textToImagePanel != null) {
-            textToImagePanel.getHistoryPanel().setOnEntryAdded(entry -> {
-                JPanel thumb = new JPanel(new BorderLayout(2,2));
-                thumb.setPreferredSize(new Dimension(88, 72));
-                thumb.setBackground(DesignTokens.bgSurfaceRaised());
-                thumb.setBorder(BorderFactory.createLineBorder(DesignTokens.borderSeparator(), 1, true));
-                thumb.setToolTipText(entry.prompt() + " — " + entry.model());
-                JLabel top = new JLabel(entry.model(), SwingConstants.CENTER);
-                top.setFont(DesignTokens.fontTiny());
-                top.setForeground(DesignTokens.fgMuted());
-                top.setBorder(BorderFactory.createEmptyBorder(4, 4, 2, 4));
-                JLabel mid = new JLabel(entry.prompt().length() > 22 ? entry.prompt().substring(0,22)+"…" : entry.prompt(), SwingConstants.CENTER);
-                mid.setFont(DesignTokens.fontCaption());
-                mid.setForeground(DesignTokens.fgPrimary());
-                JLabel bot = new JLabel(entry.status(), SwingConstants.CENTER);
-                bot.setFont(DesignTokens.fontCaption());
-                bot.setForeground(entry.status().equals("OK") ? DesignTokens.success() : DesignTokens.error());
-                thumb.add(top, BorderLayout.NORTH);
-                thumb.add(mid, BorderLayout.CENTER);
-                thumb.add(bot, BorderLayout.SOUTH);
-                workspaceShell.getFilmstrip().addThumb(thumb);
-                workspaceShell.getFilmstrip().setInfo(textToImagePanel.getHistoryPanel().entryCount() + " generations");
-            });
-        }
 
-        /* Live generation status bar (M1) */
+        textToImagePanel.getHistoryPanel().load();
+        List<HistoryEntry> past = textToImagePanel.getHistoryPanel().entries();
+        for (int i = Math.min(past.size(), FILMSTRIP_LIMIT) - 1; i >= 0; i--) {
+            addToFilmstrip(past.get(i));
+        }
+        textToImagePanel.getHistoryPanel().setOnEntryAdded(this::addToFilmstrip);
+
         generationStatusBar = new GenerationStatusBar();
-        generationStatusBar.setIdle("Ready — " + detectEpInfo());
+        showStatus("Ready");
 
         /* Developer console (hidden, toggled via View menu) */
         developerConsole = new DeveloperConsole();
@@ -245,16 +202,17 @@ public class MainFrame extends JFrame {
 
         /* ── Root assembly — workspace anatomy ────────────────────── */
         JPanel root = new JPanel(new BorderLayout());
+        root.add(legacySidebar, BorderLayout.WEST);
         root.add(workspaceShell, BorderLayout.CENTER);
         JPanel southStack = new JPanel(new BorderLayout());
         southStack.add(generationStatusBar, BorderLayout.NORTH);
-        southStack.add(statusBarLabel, BorderLayout.CENTER);
         southStack.add(developerConsole, BorderLayout.SOUTH);
         root.add(southStack, BorderLayout.SOUTH);
         setContentPane(root);
 
         CommandPalette.registerShortcut(getRootPane(), this::showCommandPalette);
         syncInspectorToCard(CARD_GENERATE);
+        setSize(1180, 780);
         installCanvasShortcuts();
 
         /* ── Menu bar ────────────────────────────────────────────── */
@@ -268,9 +226,7 @@ public class MainFrame extends JFrame {
      * @return a fully wired TextToImagePanel
      */
     private TextToImagePanel createTextToImagePanel() {
-        List<ModelDescriptor> t2iModels = registry.allModels().stream()
-                .filter(m -> m.taskType() == TaskType.TEXT_TO_IMAGE)
-                .collect(Collectors.toList());
+        List<ModelDescriptor> t2iModels = registry.byTask(TaskType.TEXT_TO_IMAGE);
         TextToImagePanel panel = new TextToImagePanel(
                 t2iModels, downloader, services.get(TaskType.TEXT_TO_IMAGE));
         panel.setModelStorage(storage);
@@ -287,9 +243,7 @@ public class MainFrame extends JFrame {
      * @return a fully wired ImageUpscalePanel
      */
     private ImageUpscalePanel createImageUpscalePanel() {
-        List<ModelDescriptor> upscaleModels = registry.allModels().stream()
-                .filter(m -> m.taskType() == TaskType.IMAGE_UPSCALE)
-                .collect(Collectors.toList());
+        List<ModelDescriptor> upscaleModels = registry.byTask(TaskType.IMAGE_UPSCALE);
         ImageUpscalePanel panel = new ImageUpscalePanel(
                 upscaleModels, downloader, services.get(TaskType.IMAGE_UPSCALE));
         panel.setModelStorage(storage);
@@ -311,15 +265,11 @@ public class MainFrame extends JFrame {
         panel.setOnModelsUpdated(() -> {
             if (textToImagePanel != null) {
                 textToImagePanel.updateModels(
-                        registry.allModels().stream()
-                                .filter(m -> m.taskType() == TaskType.TEXT_TO_IMAGE)
-                                .collect(Collectors.toList()));
+                        registry.byTask(TaskType.TEXT_TO_IMAGE));
             }
             if (imageUpscalePanel != null) {
                 imageUpscalePanel.updateModels(
-                        registry.allModels().stream()
-                                .filter(m -> m.taskType() == TaskType.IMAGE_UPSCALE)
-                                .collect(Collectors.toList()));
+                        registry.byTask(TaskType.IMAGE_UPSCALE));
             }
         });
         return panel;
@@ -419,7 +369,7 @@ public class MainFrame extends JFrame {
         gpuItem.setSelected(gpuEnabled);
         gpuItem.addActionListener(e -> {
             gpuEnabled = gpuItem.isSelected();
-            statusBarLabel.setText(detectEpInfo());
+            showStatus("Ready");
         });
         inferenceMenu.add(gpuItem);
         bar.add(inferenceMenu);
@@ -428,6 +378,11 @@ public class MainFrame extends JFrame {
         JMenu toolsMenu = new JMenu("Tools");
         JMenuItem savePreset = new JMenuItem("Save Current Preset");
         savePreset.addActionListener(e -> textToImagePanel.saveCurrentPreset());
+        JMenuItem diagnostics = new JMenuItem("Diagnostics\u2026");
+        diagnostics.addActionListener(e -> javax.swing.JOptionPane.showMessageDialog(this,
+                detectEpInfo().replace("  \u2502  ", "\n"), "Diagnostics",
+                javax.swing.JOptionPane.INFORMATION_MESSAGE));
+        toolsMenu.add(diagnostics);
         JMenuItem openLogs = new JMenuItem("Open Logs Folder");
         openLogs.addActionListener(e -> textToImagePanel.openLogsFolder());
         toolsMenu.add(savePreset);
@@ -543,9 +498,50 @@ public class MainFrame extends JFrame {
 
     private void syncInspectorToCard(String card) {
         if (workspaceShell == null) return;
-        workspaceShell.getInspector().setInspectorTitle(card);
-        workspaceShell.getFilmstrip().setInfo(card + "  ·  " + detectEpInfo());
+        // Settings belong to Imagine, drawing tools to Canvas.
+        workspaceShell.getInspector().setInspectorTitle("Settings");
+        workspaceShell.getInspector().setVisible(CARD_GENERATE.equals(card));
+        workspaceShell.getToolRail().setVisible(CARD_CANVAS.equals(card));
+        workspaceShell.getFilmstrip().setVisible(!CARD_MODELS.equals(card));
         if (developerConsole != null) developerConsole.log("INFO", "Navigated to " + card);
+    }
+
+    private void showStatus(String message) {
+        if (generationStatusBar == null) return;
+        String provider = atri.palaash.jforge.inference.GenericOnnxService.detectedProvider();
+        generationStatusBar.setIdle(message + " \u2014 " + (gpuEnabled && !provider.isBlank() ? provider : "CPU"));
+    }
+
+    private void addToFilmstrip(HistoryEntry entry) {
+        JButton thumb = new JButton();
+        thumb.setPreferredSize(new Dimension(80, 72));
+        thumb.setMargin(new java.awt.Insets(2, 2, 2, 2));
+        thumb.setToolTipText(entry.prompt() + " \u2014 " + entry.model() + " (" + entry.status() + ")");
+        thumb.setText("OK".equals(entry.status()) ? "\u2026" : "Failed");
+        thumb.addActionListener(e -> {
+            showCard(CARD_GENERATE);
+            syncInspectorToCard(CARD_GENERATE);
+            textToImagePanel.restore(entry);
+        });
+        workspaceShell.getFilmstrip().addThumb(thumb);
+        workspaceShell.getFilmstrip().setInfo(textToImagePanel.getHistoryPanel().entryCount() + " generations");
+        if (!"OK".equals(entry.status()) || entry.outputPath() == null || entry.outputPath().isBlank()) return;
+        // Reading and scaling a PNG does not belong on the event thread.
+        Thread.ofVirtual().start(() -> {
+            try {
+                java.awt.image.BufferedImage image = javax.imageio.ImageIO.read(new java.io.File(entry.outputPath()));
+                if (image == null) return;
+                double scale = Math.min(76.0 / image.getWidth(), 68.0 / image.getHeight());
+                java.awt.Image small = image.getScaledInstance(Math.max(1, (int) (image.getWidth() * scale)),
+                        Math.max(1, (int) (image.getHeight() * scale)), java.awt.Image.SCALE_SMOOTH);
+                javax.swing.SwingUtilities.invokeLater(() -> {
+                    thumb.setText(null);
+                    thumb.setIcon(new javax.swing.ImageIcon(small));
+                });
+            } catch (java.io.IOException unreadable) {
+                // The file may have been deleted; the button keeps its placeholder.
+            }
+        });
     }
 
     private void showCommandPalette() {
