@@ -206,8 +206,30 @@ jobs:
       - name: List artifacts
         run: ls -lh artifacts/
 
+      - name: Write checksums
+        run: cd artifacts && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
+          body: |
+            ## Downloads
+
+            | Platform | File |
+            | --- | --- |
+            | Windows | `JForge-*.msi` installer, or the `windows-app-image.zip` (unzip and run `JForge.exe`) |
+            | macOS (Apple silicon) | `JForge-*.dmg`, or the `darwin-app-image.zip` |
+            | Linux | `jforge_*.deb`, or the `linux-app-image.zip` (run `bin/JForge`) |
+            | Any OS with Java 21 | `jforge-universal.jar` (CPU, CoreML on macOS) or `jforge-nvidia.jar` (CUDA/TensorRT) |
+
+            No Java install is needed for the installers. Check downloads against `SHA256SUMS.txt`.
+
+            ## These builds are not code signed
+
+            Signing certificates cost money, so the installers are unsigned and your OS will warn on first launch.
+
+            - **Windows:** SmartScreen shows "Windows protected your PC". Choose *More info*, then *Run anyway*.
+            - **macOS:** Gatekeeper blocks the first open. Right-click the app and choose *Open*, or run `xattr -dr com.apple.quarantine /Applications/JForge.app`.
+            - **Linux:** no warning.
           files: artifacts/*
