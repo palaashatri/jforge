@@ -1,5 +1,6 @@
 package atri.palaash.jforge.inference;
 
+import ai.onnxruntime.OrtEnvironment;
 import ai.onnxruntime.OrtSession;
 
 import java.util.List;
@@ -13,6 +14,15 @@ public final class ExecutionProviders {
             List.of("auto", "cpu", "cuda", "tensorrt", "coreml", "directml", "openvino", "rocm");
 
     private static final java.util.Set<String> REPORTED = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    /**
+     * Native providers log through the environment's default logger, so the
+     * environment must exist before a provider is probed. Without it the CoreML
+     * probe aborts the whole process on macOS.
+     */
+    private static final class Environment {
+        static final OrtEnvironment INSTANCE = OrtEnvironment.getEnvironment();
+    }
 
     private ExecutionProviders() {
     }
@@ -47,6 +57,7 @@ public final class ExecutionProviders {
                 wanted = normalize(forced);
             }
         }
+        Environment.INSTANCE.toString();
         for (String candidate : "auto".equals(wanted) ? platformPreference() : List.of(wanted)) {
             if ("cpu".equals(candidate)) {
                 return "cpu";
