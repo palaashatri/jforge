@@ -1,11 +1,8 @@
 package atri.palaash.jforge.ui;
 
-import com.formdev.flatlaf.FlatDarkLaf;
-import com.formdev.flatlaf.FlatLightLaf;
 
 import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
-import java.awt.Insets;
 import java.awt.Window;
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
@@ -58,82 +55,13 @@ public final class NativeLookAndFeel {
 
     /* ------------------------------------------------------------------ */
 
-    /**
-     * Install the FlatLaf look-and-feel for the requested mode.
-     * On macOS it first attempts the native FlatMac* themes and falls back
-     * to the standard FlatLaf themes if the Mac variants are not available.
-     *
-     * @param dark {@code true} for dark mode, {@code false} for light mode
-     */
+    /** Installs stock FlatLaf; the Mac variants are used everywhere, as in jvosk. */
     private static void applyTheme(boolean dark) {
-        try {
-            String os = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
-            // macOS: try the platform-native FlatMac* themes for a more native feel
-            if (os.contains("mac")) {
-                try {
-                    String className = dark
-                            ? "com.formdev.flatlaf.themes.FlatMacDarkLaf"
-                            : "com.formdev.flatlaf.themes.FlatMacLightLaf";
-                    Class.forName(className).getMethod("setup").invoke(null);
-                    configureDefaults();
-                    return;
-                } catch (Exception ignored) {
-                    // Mac themes unavailable in this FlatLaf build — fall through.
-                }
-            }
-            // Standard FlatLaf themes for non-macOS platforms or as fallback
-            if (dark) {
-                FlatDarkLaf.setup();
-            } else {
-                FlatLightLaf.setup();
-            }
-            configureDefaults();
-        } catch (Exception ex) {
-            try {
-                UIManager.setLookAndFeel(UIManager.getCrossPlatformLookAndFeelClassName());
-            } catch (Exception fallback) {
-                throw new IllegalStateException("Unable to initialize look and feel", fallback);
-            }
+        if (dark) {
+            com.formdev.flatlaf.themes.FlatMacDarkLaf.setup();
+        } else {
+            com.formdev.flatlaf.themes.FlatMacLightLaf.setup();
         }
-    }
-
-    /** Tweak FlatLaf UI defaults for a polished, modern feel. */
-    private static void configureDefaults() {
-        /* Shape — rounded corners following macOS conventions */
-        UIManager.put("Component.arc", 8);
-        UIManager.put("Button.arc", 8);
-        UIManager.put("TextComponent.arc", 6);
-        UIManager.put("CheckBox.arc", 4);
-
-        /* Scrollbar — thin thumb, rounded */
-        UIManager.put("ScrollBar.thumbArc", 999);
-        UIManager.put("ScrollBar.thumbInsets", new Insets(2, 2, 2, 2));
-        UIManager.put("ScrollBar.width", 10);
-        UIManager.put("ScrollPane.smoothScrolling", true);
-
-        /* Title bar — unified background (macOS style) */
-        UIManager.put("TitlePane.unifiedBackground", true);
-
-        /* Table */
-        UIManager.put("Table.showHorizontalLines", true);
-        UIManager.put("Table.showVerticalLines", false);
-        UIManager.put("Table.intercellSpacing", new java.awt.Dimension(0, 1));
-
-        /* Focus indicators — subtle blue ring */
-        UIManager.put("Component.focusWidth", 2);
-        UIManager.put("Component.innerFocusWidth", 0);
-
-        /* Button padding — Apple-style generous padding */
-        UIManager.put("Button.margin", new Insets(4, 14, 4, 14));
-
-        /* ComboBox */
-        UIManager.put("ComboBox.padding", new Insets(3, 6, 3, 6));
-
-        /* List — sidebar-friendly defaults */
-        UIManager.put("List.selectionArc", 8);
-
-        /* Separator */
-        UIManager.put("Separator.stripeWidth", 1);
     }
 
     /* ------------------------------------------------------------------ */

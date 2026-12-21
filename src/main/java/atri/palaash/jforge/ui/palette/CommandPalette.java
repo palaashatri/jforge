@@ -1,7 +1,5 @@
 package atri.palaash.jforge.ui.palette;
 
-import atri.palaash.jforge.ui.design.DesignTokens;
-
 import javax.swing.*;
 import java.awt.*;
 import java.awt.event.KeyEvent;
@@ -24,12 +22,10 @@ public class CommandPalette extends JDialog {
         setLocationRelativeTo(owner);
 
         JPanel root = new JPanel(new BorderLayout(0, 0));
-        root.setBackground(DesignTokens.bgSurfaceRaised());
-        root.setBorder(BorderFactory.createLineBorder(DesignTokens.borderSeparator(), 1, true));
+        root.setBorder(BorderFactory.createLineBorder(new Color(128, 128, 128, 90)));
 
-        input.setFont(DesignTokens.fontBody());
         input.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createMatteBorder(0,0,1,0, DesignTokens.borderSeparator()),
+                BorderFactory.createMatteBorder(0,0,1,0, new Color(128, 128, 128, 60)),
                 BorderFactory.createEmptyBorder(10, 12, 10, 12)));
         input.addActionListener(e -> executeSelected(onExecute));
         input.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
@@ -44,10 +40,7 @@ public class CommandPalette extends JDialog {
                 super.getListCellRendererComponent(l, v, idx, sel, foc);
                 if (v instanceof Command c) {
                     setText(c.label() + "  —  " + c.description());
-                    setFont(DesignTokens.fontBody());
                     setBorder(BorderFactory.createEmptyBorder(6, 12, 6, 12));
-                    if (sel) { setBackground(DesignTokens.bgSelected()); setForeground(Color.WHITE); }
-                    else { setBackground(DesignTokens.bgSurfaceRaised()); setForeground(DesignTokens.fgPrimary()); }
                 }
                 return this;
             }
@@ -68,8 +61,7 @@ public class CommandPalette extends JDialog {
         root.add(scroll, BorderLayout.CENTER);
 
         JLabel hint = new JLabel("  ↑↓ to navigate  ·  Enter to execute  ·  Esc to close  ·  Type to filter");
-        hint.setFont(DesignTokens.fontCaption());
-        hint.setForeground(DesignTokens.fgMuted());
+        hint.setEnabled(false);
         hint.setBorder(BorderFactory.createEmptyBorder(6, 12, 6, 12));
         root.add(hint, BorderLayout.SOUTH);
 

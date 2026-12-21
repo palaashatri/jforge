@@ -1,7 +1,5 @@
 package atri.palaash.jforge.ui.console;
 
-import atri.palaash.jforge.ui.design.DesignTokens;
-
 import javax.swing.*;
 import java.awt.*;
 import java.time.LocalTime;
@@ -15,27 +13,27 @@ public class DeveloperConsole extends JPanel {
 
     public DeveloperConsole() {
         super(new BorderLayout(0, 0));
-        setBackground(DesignTokens.bgSurface());
+        setBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, new Color(128, 128, 128, 60)));
 
-        JPanel header = new JPanel(new FlowLayout(FlowLayout.LEFT, 12, 6));
-        header.setBackground(DesignTokens.bgSurface());
-        header.setBorder(BorderFactory.createMatteBorder(0,0,1,0, DesignTokens.borderSeparator()));
-        for (JLabel l : new JLabel[]{backendLabel, memoryLabel, modelLabel}) {
-            l.setFont(DesignTokens.fontCaption());
-            l.setForeground(DesignTokens.fgMuted());
-            header.add(l);
-        }
+        JToolBar header = new JToolBar();
+        header.setFloatable(false);
+        header.setBorder(BorderFactory.createEmptyBorder(2, 6, 2, 6));
+        header.add(backendLabel);
+        header.addSeparator();
+        header.add(memoryLabel);
+        header.addSeparator();
+        header.add(modelLabel);
+        header.add(Box.createHorizontalGlue());
         JButton clear = new JButton("Clear");
-        clear.setFont(DesignTokens.fontCaption());
+        clear.setFocusable(false);
         clear.addActionListener(e -> logArea.setText(""));
         header.add(clear);
         add(header, BorderLayout.NORTH);
 
         logArea.setEditable(false);
         logArea.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 11));
-        logArea.setBackground(DesignTokens.bgCanvas());
-        logArea.setForeground(DesignTokens.fgPrimary());
         JScrollPane scroll = new JScrollPane(logArea);
+        scroll.setPreferredSize(new Dimension(0, 120));
         scroll.setBorder(BorderFactory.createEmptyBorder());
         add(scroll, BorderLayout.CENTER);
     }

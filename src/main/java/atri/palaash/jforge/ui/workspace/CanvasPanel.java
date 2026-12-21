@@ -8,7 +8,6 @@ import atri.palaash.jforge.canvas.ImageLayer;
 import atri.palaash.jforge.canvas.Layer;
 import atri.palaash.jforge.canvas.MaskLayer;
 import atri.palaash.jforge.canvas.ReferenceLayer;
-import atri.palaash.jforge.ui.design.DesignTokens;
 
 import javax.imageio.ImageIO;
 import javax.swing.*;
@@ -65,15 +64,12 @@ public class CanvasPanel extends JPanel {
 
     public CanvasPanel(CanvasDocument document) {
         this.document = document != null ? document : new CanvasDocument(1024, 1024);
-        setBackground(DesignTokens.bgCanvas());
         setLayout(new BorderLayout());
         setFocusable(true);
-        add(buildToolbar(), BorderLayout.NORTH);
 
         JLabel hint = new JLabel("Canvas  ·  drag empty space to pan  ·  scroll to zoom  ·  drag a layer to move",
                 SwingConstants.CENTER);
-        hint.setFont(DesignTokens.fontCaption());
-        hint.setForeground(DesignTokens.fgSubtle());
+        hint.setEnabled(false);
         hint.setBorder(BorderFactory.createEmptyBorder(6, 0, 6, 0));
         add(hint, BorderLayout.SOUTH);
 
@@ -148,27 +144,39 @@ public class CanvasPanel extends JPanel {
         addMouseWheelListener(handler);
     }
 
-    private JComponent buildToolbar() {
-        JPanel bar = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 4));
-        bar.setOpaque(true);
-        bar.setBackground(DesignTokens.bgSurface());
-        bar.setBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, DesignTokens.borderSeparator()));
+    /** The canvas actions, added to the row the tools are on. */
+    public void addActionsTo(JToolBar bar) {
         bar.add(button("Add Image…", this::chooseImageLayer));
+        bar.add(button("Open…", this::openDocument));
+        bar.add(button("Save…", this::saveDocument));
+        bar.addSeparator();
         bar.add(button("Undo", this::undo));
         bar.add(button("Redo", this::redo));
         bar.add(button("Delete", this::removeSelected));
-        bar.add(button("Save…", this::saveDocument));
-        bar.add(button("Open…", this::openDocument));
+        bar.add(Box.createHorizontalGlue());
         bar.add(button("Fit", this::fitToView));
-        return bar;
     }
 
     private JButton button(String text, Runnable action) {
         JButton b = new JButton(text);
-        b.setFont(DesignTokens.fontCaption());
         b.setFocusable(false);
         b.addActionListener(e -> action.run());
         return b;
+    }
+
+    private static boolean isDark() {
+        Color bg = UIManager.getColor("Panel.background");
+        return bg == null || (0.2126 * bg.getRed() + 0.7152 * bg.getGreen() + 0.0722 * bg.getBlue()) < 128;
+    }
+
+    private static Color muted() {
+        Color c = UIManager.getColor("Label.disabledForeground");
+        return c != null ? c : Color.GRAY;
+    }
+
+    private static Color accent() {
+        Color c = UIManager.getColor("Component.accentColor");
+        return c != null ? c : new Color(0x3A6BC5);
     }
 
     public CanvasDocument getDocument() { return document; }
@@ -499,8 +507,8 @@ public class CanvasPanel extends JPanel {
 
         int w = getWidth(), h = getHeight();
         int checker = 12;
-        Color c1 = DesignTokens.isDark() ? new Color(0x18181B) : new Color(0xEDEDF0);
-        Color c2 = DesignTokens.isDark() ? new Color(0x1E1E22) : new Color(0xF5F5F7);
+        Color c1 = isDark() ? new Color(0x18181B) : new Color(0xEDEDF0);
+        Color c2 = isDark() ? new Color(0x1E1E22) : new Color(0xF5F5F7);
         for (int y = 0; y < h; y += checker) {
             for (int x = 0; x < w; x += checker) {
                 g2.setColor(((x / checker + y / checker) % 2 == 0) ? c1 : c2);
@@ -509,7 +517,7 @@ public class CanvasPanel extends JPanel {
         }
 
         Rectangle doc = documentRect();
-        g2.setColor(DesignTokens.bgSurfaceRaised());
+        g2.setColor(UIManager.getColor("TextField.background"));
         g2.fillRect(doc.x, doc.y, doc.width, doc.height);
 
         Composite originalComposite = g2.getComposite();
@@ -524,18 +532,18 @@ public class CanvasPanel extends JPanel {
             drawLayer(g2, layer, lx, ly, lw, lh);
             g2.setComposite(originalComposite);
             if (layer.id().equals(selectedLayerId)) {
-                g2.setColor(DesignTokens.accent());
+                g2.setColor(accent());
                 g2.setStroke(new BasicStroke(2f));
                 g2.drawRect(lx, ly, lw, lh);
                 g2.setStroke(new BasicStroke(1f));
             }
         }
 
-        g2.setColor(DesignTokens.borderSeparator());
+        g2.setColor(new Color(128, 128, 128, 120));
         g2.drawRect(doc.x, doc.y, doc.width, doc.height);
 
-        g2.setColor(DesignTokens.fgSubtle());
-        g2.setFont(DesignTokens.fontCaption());
+        g2.setColor(muted());
+        g2.setFont(g2.getFont().deriveFont(11f));
         String label = String.format("%.0f%%  ·  %d layers", zoom * 100, document.layerCount());
         FontMetrics fm = g2.getFontMetrics();
         g2.drawString(label, 10, getHeight() - 22);
@@ -556,7 +564,7 @@ public class CanvasPanel extends JPanel {
             if (image != null) {
                 g2.drawImage(image, lx, ly, lw, lh, null);
             } else {
-                drawPlaceholder(g2, lx, ly, lw, lh, DesignTokens.fgMuted(), "missing image");
+                drawPlaceholder(g2, lx, ly, lw, lh, muted(), "missing image");
             }
             return;
         }
@@ -607,15 +615,15 @@ public class CanvasPanel extends JPanel {
             return;
         }
         if (layer instanceof GroupLayer) {
-            drawOutline(g2, lx, ly, lw, lh, DesignTokens.fgMuted());
+            drawOutline(g2, lx, ly, lw, lh, muted());
             return;
         }
-        drawPlaceholder(g2, lx, ly, lw, lh, DesignTokens.fgMuted(), layer.name());
+        drawPlaceholder(g2, lx, ly, lw, lh, muted(), layer.name());
     }
 
     private void drawPlaceholder(Graphics2D g2, int lx, int ly, int lw, int lh, Color color, String text) {
         g2.setColor(color);
-        g2.setFont(DesignTokens.fontCaption());
+        g2.setFont(g2.getFont().deriveFont(11f));
         FontMetrics fm = g2.getFontMetrics();
         int tx = lx + Math.max(4, (lw - fm.stringWidth(text)) / 2);
         int ty = ly + Math.max(fm.getAscent(), lh / 2);

@@ -9,7 +9,9 @@ import atri.palaash.jforge.storage.ModelStorage;
 import atri.palaash.jforge.storage.PyTorchToOnnxConverter;
 
 import javax.swing.BorderFactory;
+import javax.swing.Box;
 import javax.swing.JButton;
+import javax.swing.JToolBar;
 import javax.swing.JComboBox;
 import javax.swing.JFileChooser;
 import javax.swing.JLabel;
@@ -62,13 +64,13 @@ public class ModelManagerPanel extends JPanel {
      * @param modelDownloader handles downloading models from remote sources
      */
     public ModelManagerPanel(ModelRegistry modelRegistry, ModelStorage modelStorage, ModelDownloader modelDownloader) {
-        super(new BorderLayout(12, 12));
+        super(new BorderLayout());
         this.modelRegistry = modelRegistry;
         this.modelStorage = modelStorage;
         this.modelDownloader = modelDownloader;
         this.tableModel = new ModelTableModel(modelRegistry.allModels(), modelStorage);
         this.statusLabel = new JLabel("Select a model and download if needed");
-        this.statusLabel.setFont(this.statusLabel.getFont().deriveFont(Font.PLAIN, 12f));
+        
         this.progressBar = new JProgressBar(0, 100);
         this.progressBar.setStringPainted(true);
         this.progressBar.setVisible(false);
@@ -120,26 +122,13 @@ public class ModelManagerPanel extends JPanel {
             }
         });
 
-        JPanel top = new JPanel(new BorderLayout(8, 8));
-        top.add(refreshButton, BorderLayout.WEST);
-        JPanel rightActions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
-        rightActions.add(importButton);
-        rightActions.add(downloadButton);
-        top.add(rightActions, BorderLayout.EAST);
-
-        JPanel filterBar = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
-        filterBar.setBorder(BorderFactory.createEmptyBorder(4, 0, 4, 0));
-        filterBar.add(new JLabel("Filter:"));
         String[] filters = {"All", "Image", "Edit", "Video", "Fast", "Low VRAM", "Installed"};
         JComboBox<String> filterCombo = new JComboBox<>(filters);
-        filterCombo.setPreferredSize(new Dimension(140, 26));
+        filterCombo.setMaximumSize(new Dimension(140, filterCombo.getPreferredSize().height));
         JTextField searchField = new JTextField(14);
+        searchField.setMaximumSize(searchField.getPreferredSize());
         searchField.putClientProperty("JTextField.placeholderText", "Search models…");
         JLabel countLabel = new JLabel(tableModel.getRowCount() + " models");
-        countLabel.setFont(countLabel.getFont().deriveFont(Font.PLAIN, 11f));
-        filterBar.add(filterCombo);
-        filterBar.add(searchField);
-        filterBar.add(countLabel);
         Runnable applyFilter = () -> {
             String f = (String) filterCombo.getSelectedItem();
             String q = searchField.getText().trim().toLowerCase();
@@ -165,8 +154,6 @@ public class ModelManagerPanel extends JPanel {
             public void changedUpdate(javax.swing.event.DocumentEvent e) { applyFilter.run(); }
         });
 
-        JPanel actionsBar = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
-        actionsBar.setBorder(BorderFactory.createEmptyBorder(2, 0, 2, 0));
         JButton useButton = new JButton("Use");
         useButton.setToolTipText("Select this model for generation");
         useButton.addActionListener(e -> {
@@ -203,21 +190,38 @@ public class ModelManagerPanel extends JPanel {
                 try { Path p = modelStorage.modelPath(d); Files.deleteIfExists(p); tableModel.refreshAvailability(); statusLabel.setText("Deleted: " + d.displayName()); if (onModelsUpdated != null) onModelsUpdated.run(); } catch (Exception ex) { statusLabel.setText("Delete failed: " + ex.getMessage()); }
             }
         });
-        actionsBar.add(useButton); actionsBar.add(showFilesButton); actionsBar.add(verifyButton); actionsBar.add(deleteButton);
+        JToolBar toolBar = new JToolBar();
+        toolBar.setFloatable(false);
+        toolBar.setBorder(BorderFactory.createEmptyBorder(4, 6, 4, 6));
+        for (JButton button : new JButton[]{downloadButton, useButton, showFilesButton, verifyButton, deleteButton,
+                importButton, refreshButton}) {
+            button.setFocusable(false);
+        }
+        toolBar.add(downloadButton);
+        toolBar.addSeparator();
+        toolBar.add(useButton);
+        toolBar.add(showFilesButton);
+        toolBar.add(verifyButton);
+        toolBar.add(deleteButton);
+        toolBar.addSeparator();
+        toolBar.add(new JLabel("Filter "));
+        toolBar.add(filterCombo);
+        toolBar.add(searchField);
+        toolBar.add(Box.createHorizontalStrut(8));
+        toolBar.add(countLabel);
+        toolBar.add(Box.createHorizontalGlue());
+        toolBar.add(importButton);
+        toolBar.add(refreshButton);
 
-        JPanel northStack = new JPanel(new BorderLayout(0, 0));
-        northStack.add(top, BorderLayout.NORTH);
-        northStack.add(filterBar, BorderLayout.CENTER);
-        northStack.add(actionsBar, BorderLayout.SOUTH);
-
-        add(northStack, BorderLayout.NORTH);
+        add(toolBar, BorderLayout.NORTH);
+        tableScroll.setBorder(BorderFactory.createMatteBorder(1, 0, 1, 0, new java.awt.Color(128, 128, 128, 60)));
         add(tableScroll, BorderLayout.CENTER);
-        JPanel bottom = new JPanel(new BorderLayout(8, 8));
+        JPanel bottom = new JPanel(new BorderLayout(12, 0));
+        bottom.setBorder(BorderFactory.createEmptyBorder(5, 10, 5, 10));
         bottom.add(statusLabel, BorderLayout.CENTER);
         bottom.add(progressBar, BorderLayout.EAST);
 
         add(bottom, BorderLayout.SOUTH);
-        setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
     }
 
     /**

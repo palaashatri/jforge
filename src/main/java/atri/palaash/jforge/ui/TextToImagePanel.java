@@ -10,6 +10,7 @@ import atri.palaash.jforge.storage.ModelDownloader;
 import javax.imageio.ImageIO;
 import javax.swing.JComponent;
 import javax.swing.BorderFactory;
+import javax.swing.JToolBar;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
 import javax.swing.DefaultListCellRenderer;
@@ -156,7 +157,7 @@ public class TextToImagePanel extends JPanel {
 
         statusLabel = new JLabel("Ready");
         statusLabel.setFont(statusLabel.getFont().deriveFont(Font.PLAIN, 11f));
-        statusLabel.setBorder(BorderFactory.createEmptyBorder(6, 20, 8, 20));
+        statusLabel.setBorder(BorderFactory.createEmptyBorder(5, 10, 5, 10));
 
         runButton = new JButton("Imagine");
         cancelButton = new JButton("Cancel");
@@ -238,17 +239,21 @@ public class TextToImagePanel extends JPanel {
      * library, and log).
      */
     private void buildLayout() {
+        JToolBar bar = new JToolBar();
+        bar.setFloatable(false);
+        bar.setBorder(BorderFactory.createEmptyBorder(4, 6, 4, 6));
+        for (JButton button : new JButton[]{runButton, cancelButton, saveButton}) {
+            button.setFocusable(false);
+            bar.add(button);
+        }
+        bar.addSeparator();
+        bar.add(new JLabel("Model "));
+        modelCombo.setMaximumSize(new Dimension(360, modelCombo.getPreferredSize().height));
+        bar.add(modelCombo);
+        bar.add(Box.createHorizontalGlue());
         JPanel top = new JPanel();
         top.setLayout(new BoxLayout(top, BoxLayout.Y_AXIS));
-        top.setBorder(BorderFactory.createEmptyBorder(20, 24, 12, 24));
-
-        /* Model selector */
-        JPanel modelRow = new JPanel(new BorderLayout(10, 0));
-        modelRow.add(tinyLabel("Model"), BorderLayout.NORTH);
-        modelRow.add(modelCombo, BorderLayout.CENTER);
-        cap(modelRow, 52);
-        top.add(modelRow);
-        top.add(Box.createVerticalStrut(12));
+        top.setBorder(BorderFactory.createEmptyBorder(6, 10, 8, 10));
 
         /* Prompt */
         JPanel promptRow = new JPanel(new BorderLayout(0, 4));
@@ -261,26 +266,13 @@ public class TextToImagePanel extends JPanel {
         top.add(promptRow);
         top.add(Box.createVerticalStrut(8));
 
-        /* Actions */
-        JPanel actionRow = new JPanel(new BorderLayout(8, 0));
-        JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
-        saveButton.setPreferredSize(new Dimension(120, 32));
-        cancelButton.setPreferredSize(new Dimension(90, 32));
-        runButton.setPreferredSize(new Dimension(120, 32));
-        buttons.add(saveButton);
-        buttons.add(cancelButton);
-        buttons.add(runButton);
-        actionRow.add(buttons, BorderLayout.EAST);
-        cap(actionRow, 40);
-        top.add(actionRow);
-
         /* Progress bar */
-        top.add(Box.createVerticalStrut(4));
+        top.add(Box.createVerticalStrut(6));
         top.add(progressBar);
 
         /* Bottom: output area with tabs */
         JPanel bottom = new JPanel(new BorderLayout());
-        bottom.setBorder(BorderFactory.createEmptyBorder(0, 24, 4, 24));
+        bottom.setBorder(BorderFactory.createEmptyBorder(0, 10, 4, 10));
 
         javax.swing.JTabbedPane tabs = new javax.swing.JTabbedPane();
         JPanel previewCard = new JPanel(new BorderLayout(8, 8));
@@ -299,7 +291,10 @@ public class TextToImagePanel extends JPanel {
         });
         bottom.add(tabs, BorderLayout.CENTER);
 
-        add(top, BorderLayout.NORTH);
+        JPanel north = new JPanel(new BorderLayout());
+        north.add(bar, BorderLayout.NORTH);
+        north.add(top, BorderLayout.CENTER);
+        add(north, BorderLayout.NORTH);
         add(bottom, BorderLayout.CENTER);
         add(statusLabel, BorderLayout.SOUTH);
         buildSettingsPanel();

@@ -1,7 +1,5 @@
 package atri.palaash.jforge.ui.workspace;
 
-import atri.palaash.jforge.ui.design.DesignTokens;
-
 import javax.swing.*;
 import java.awt.*;
 
@@ -13,42 +11,20 @@ public class GenerationStatusBar extends JPanel {
     private final JButton cancelButton = new JButton("Cancel");
 
     public GenerationStatusBar() {
-        super(new BorderLayout(8, 0));
-        setBackground(DesignTokens.bgSurface());
-        setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createMatteBorder(1,0,0,0, DesignTokens.borderSeparator()),
-                BorderFactory.createEmptyBorder(4, 12, 4, 12)));
-        setPreferredSize(new Dimension(0, 28));
-
-        progressLabel.setFont(DesignTokens.fontCaption());
-        progressLabel.setForeground(DesignTokens.fgPrimary());
-
-        deviceLabel.setFont(DesignTokens.fontCaption());
-        deviceLabel.setForeground(DesignTokens.fgMuted());
-
-        memoryLabel.setFont(DesignTokens.fontCaption());
-        memoryLabel.setForeground(DesignTokens.fgMuted());
-
-        bar.setPreferredSize(new Dimension(140, 6));
-        bar.setMaximumSize(new Dimension(140, 6));
+        super(new BorderLayout(12, 0));
+        setBorder(new javax.swing.border.EmptyBorder(5, 10, 5, 10));
+        bar.setPreferredSize(new Dimension(160, bar.getPreferredSize().height));
         bar.setVisible(false);
-
-        cancelButton.setFont(DesignTokens.fontCaption());
         cancelButton.setVisible(false);
-        cancelButton.setFocusPainted(false);
+        cancelButton.setFocusable(false);
 
-        JPanel left = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
-        left.setOpaque(false);
-        left.add(progressLabel);
-        left.add(bar);
-        left.add(cancelButton);
-
-        JPanel right = new JPanel(new FlowLayout(FlowLayout.RIGHT, 12, 0));
-        right.setOpaque(false);
+        JPanel right = new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 0));
+        right.add(bar);
+        right.add(cancelButton);
         right.add(deviceLabel);
         right.add(memoryLabel);
 
-        add(left, BorderLayout.WEST);
+        add(progressLabel, BorderLayout.CENTER);
         add(right, BorderLayout.EAST);
     }
 

@@ -13,9 +13,11 @@ import atri.palaash.jforge.ui.workspace.FilmstripPanel;
 import atri.palaash.jforge.ui.workspace.GenerationStatusBar;
 import atri.palaash.jforge.ui.workspace.ToolRail;
 import atri.palaash.jforge.ui.workspace.WorkspaceShell;
-import atri.palaash.jforge.ui.design.DesignTokens;
 
+import javax.swing.ButtonGroup;
 import javax.swing.JButton;
+import javax.swing.JToggleButton;
+import javax.swing.JToolBar;
 import javax.swing.AbstractAction;
 import javax.swing.BorderFactory;
 import javax.swing.Box;
@@ -88,9 +90,8 @@ public class MainFrame extends JFrame {
     private final ModelDownloader downloader;
     private final Map<TaskType, InferenceService> services;
 
-    /* Sidebar lists */
-    private JList<String> workflowList;
-    private JList<String> managementList;
+    /* Navigation toolbar */
+    private final Map<String, JToggleButton> navButtons = new java.util.LinkedHashMap<>();
     /** The card on screen; the canvas shortcuts only act while it is the canvas. */
     private String currentCard;
 
@@ -127,7 +128,7 @@ public class MainFrame extends JFrame {
         setLocationRelativeTo(null);
 
         this.goToModels = () -> {
-            if (managementList != null) showCard(CARD_MODELS);
+            if (workspaceShell != null) showCard(CARD_MODELS);
         };
 
         /* ── Create only the initially-visible panel ───────────── */
@@ -137,40 +138,6 @@ public class MainFrame extends JFrame {
         contentPanel.add(textToImagePanel, CARD_GENERATE);
         contentPanel.add(new JPanel(), CARD_UPSCALE);
         contentPanel.add(new JPanel(), CARD_MODELS);
-
-        /* ── Sidebar (legacy navigation, now hosted inside workspace) ─── */
-        String[] workflowItems = {CARD_CANVAS, CARD_GENERATE, CARD_UPSCALE};
-        workflowList = new JList<>(workflowItems);
-        workflowList.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
-        workflowList.setFixedCellHeight(32);
-        workflowList.setFixedCellWidth(168);
-        workflowList.setCellRenderer(new SidebarRenderer());
-        workflowList.setOpaque(false);
-
-        String[] managementItems = {CARD_MODELS};
-        managementList = new JList<>(managementItems);
-        managementList.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
-        managementList.setFixedCellHeight(32);
-        managementList.setFixedCellWidth(168);
-        managementList.setCellRenderer(new SidebarRenderer());
-        managementList.setOpaque(false);
-
-        workflowList.addListSelectionListener(e -> {
-            if (!e.getValueIsAdjusting() && workflowList.getSelectedIndex() >= 0) {
-                managementList.clearSelection();
-                switchToCard(workflowList.getSelectedValue(), workflowList, workflowList.getSelectedIndex());
-                syncInspectorToCard(workflowList.getSelectedValue());
-            }
-        });
-        managementList.addListSelectionListener(e -> {
-            if (!e.getValueIsAdjusting() && managementList.getSelectedIndex() >= 0) {
-                workflowList.clearSelection();
-                switchToCard(managementList.getSelectedValue(), managementList, managementList.getSelectedIndex());
-                syncInspectorToCard(managementList.getSelectedValue());
-            }
-        });
-
-        JPanel legacySidebar = buildLegacySidebar();
 
         /* ── Workspace shell ───────────────────────────────────────── */
         workspaceShell = new WorkspaceShell(tool -> {
@@ -198,11 +165,12 @@ public class MainFrame extends JFrame {
 
         /* Show Imagine first. Selecting fires the listener above, which needs
          * the workspace shell, so this has to come after the shell exists. */
-        workflowList.setSelectedIndex(1);
+        JToolBar navigation = buildNavigation();
+        showCard(CARD_GENERATE);
 
         /* ── Root assembly — workspace anatomy ────────────────────── */
         JPanel root = new JPanel(new BorderLayout());
-        root.add(legacySidebar, BorderLayout.WEST);
+        root.add(navigation, BorderLayout.NORTH);
         root.add(workspaceShell, BorderLayout.CENTER);
         JPanel southStack = new JPanel(new BorderLayout());
         southStack.add(generationStatusBar, BorderLayout.NORTH);
@@ -312,83 +280,85 @@ public class MainFrame extends JFrame {
      */
     private JMenuBar buildMenuBar() {
         JMenuBar bar = new JMenuBar();
-        int menuMask = Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx();
+        int mask = Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx();
 
-        /* View */
-        JMenu viewMenu = new JMenu("View");
+        JMenu file = new JMenu("File");
+        file.setMnemonic(KeyEvent.VK_F);
+        file.add(item("Save Current Preset", null, () -> textToImagePanel.saveCurrentPreset()));
+        file.add(item("Open Logs Folder", null, () -> textToImagePanel.openLogsFolder()));
+        file.addSeparator();
+        file.add(item("Exit", KeyStroke.getKeyStroke(KeyEvent.VK_Q, mask), this::dispose));
+        bar.add(file);
 
-        JCheckBoxMenuItem darkModeItem = new JCheckBoxMenuItem("Dark Mode");
-        darkModeItem.setSelected(NativeLookAndFeel.isDarkMode());
-        darkModeItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_D, menuMask | KeyEvent.SHIFT_DOWN_MASK));
+        JMenu edit = new JMenu("Edit");
+        edit.setMnemonic(KeyEvent.VK_E);
+        edit.add(item("Undo Canvas Edit", KeyStroke.getKeyStroke(KeyEvent.VK_Z, mask), () -> runCanvasShortcut(() -> canvas().undo())));
+        edit.add(item("Redo Canvas Edit", KeyStroke.getKeyStroke(KeyEvent.VK_Z, mask | KeyEvent.SHIFT_DOWN_MASK), () -> runCanvasShortcut(() -> canvas().redo())));
+        edit.add(item("Delete Selected Layer", KeyStroke.getKeyStroke(KeyEvent.VK_DELETE, 0), () -> runCanvasShortcut(() -> canvas().removeSelected())));
+        edit.add(item("Toggle Layer Visibility", KeyStroke.getKeyStroke(KeyEvent.VK_H, mask), () -> runCanvasShortcut(() -> canvas().toggleSelectedVisibility())));
+        bar.add(edit);
+
+        JMenu view = new JMenu("View");
+        view.setMnemonic(KeyEvent.VK_V);
+        view.add(item("Imagine", KeyStroke.getKeyStroke(KeyEvent.VK_1, mask), () -> showCard(CARD_GENERATE)));
+        view.add(item("Enhance", KeyStroke.getKeyStroke(KeyEvent.VK_2, mask), () -> showCard(CARD_UPSCALE)));
+        view.add(item("Canvas", KeyStroke.getKeyStroke(KeyEvent.VK_0, mask), () -> showCard(CARD_CANVAS)));
+        view.addSeparator();
+        JCheckBoxMenuItem darkModeItem = new JCheckBoxMenuItem("Dark Mode", NativeLookAndFeel.isDarkMode());
+        darkModeItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_D, mask | KeyEvent.SHIFT_DOWN_MASK));
         darkModeItem.addActionListener(e -> {
             NativeLookAndFeel.setDarkMode(darkModeItem.isSelected());
             repaintAll();
         });
-        viewMenu.add(darkModeItem);
-
-        viewMenu.addSeparator();
-
-        JMenuItem showImagine = new JMenuItem("Imagine");
-        showImagine.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_1, menuMask));
-        showImagine.addActionListener(e -> showCard(CARD_GENERATE));
-        viewMenu.add(showImagine);
-
-        JMenuItem showEnhance = new JMenuItem("Enhance");
-        showEnhance.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_2, menuMask));
-        showEnhance.addActionListener(e -> showCard(CARD_UPSCALE));
-        viewMenu.add(showEnhance);
-
-        JMenuItem showCanvas = new JMenuItem("Canvas");
-        showCanvas.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_0, menuMask));
-        showCanvas.addActionListener(e -> showCard(CARD_CANVAS));
-        viewMenu.add(showCanvas);
-
-        viewMenu.addSeparator();
-
-        JMenuItem showModels = new JMenuItem("Models");
-        showModels.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_M, menuMask));
-        showModels.addActionListener(e -> showCard(CARD_MODELS));
-        viewMenu.add(showModels);
-
-        viewMenu.addSeparator();
-        JMenuItem paletteItem = new JMenuItem("Command Palette…");
-        paletteItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_K, menuMask));
-        paletteItem.addActionListener(e -> showCommandPalette());
-        viewMenu.add(paletteItem);
-
-        JCheckBoxMenuItem devConsoleItem = new JCheckBoxMenuItem("Developer Console");
-        devConsoleItem.setSelected(devConsoleVisible);
+        view.add(darkModeItem);
+        JCheckBoxMenuItem devConsoleItem = new JCheckBoxMenuItem("Developer Console", devConsoleVisible);
         devConsoleItem.addActionListener(e -> toggleDeveloperConsole());
-        viewMenu.add(devConsoleItem);
+        view.add(devConsoleItem);
+        view.addSeparator();
+        view.add(item("Command Palette…", KeyStroke.getKeyStroke(KeyEvent.VK_K, mask), this::showCommandPalette));
+        bar.add(view);
 
-        bar.add(viewMenu);
-
-        /* Inference */
-        JMenu inferenceMenu = new JMenu("Inference");
-        JCheckBoxMenuItem gpuItem = new JCheckBoxMenuItem("Use GPU");
-        gpuItem.setSelected(gpuEnabled);
+        JMenu models = new JMenu("Models");
+        models.setMnemonic(KeyEvent.VK_M);
+        models.add(item("Manage Models…", KeyStroke.getKeyStroke(KeyEvent.VK_M, mask), () -> showCard(CARD_MODELS)));
+        models.addSeparator();
+        JCheckBoxMenuItem gpuItem = new JCheckBoxMenuItem("Use GPU", gpuEnabled);
         gpuItem.addActionListener(e -> {
             gpuEnabled = gpuItem.isSelected();
             showStatus("Ready");
         });
-        inferenceMenu.add(gpuItem);
-        bar.add(inferenceMenu);
-
-        /* Tools */
-        JMenu toolsMenu = new JMenu("Tools");
-        JMenuItem savePreset = new JMenuItem("Save Current Preset");
-        savePreset.addActionListener(e -> textToImagePanel.saveCurrentPreset());
-        JMenuItem diagnostics = new JMenuItem("Diagnostics\u2026");
-        diagnostics.addActionListener(e -> javax.swing.JOptionPane.showMessageDialog(this,
+        models.add(gpuItem);
+        models.add(item("Diagnostics…", null, () -> javax.swing.JOptionPane.showMessageDialog(this,
                 detectEpInfo().replace("  \u2502  ", "\n"), "Diagnostics",
-                javax.swing.JOptionPane.INFORMATION_MESSAGE));
-        toolsMenu.add(diagnostics);
-        JMenuItem openLogs = new JMenuItem("Open Logs Folder");
-        openLogs.addActionListener(e -> textToImagePanel.openLogsFolder());
-        toolsMenu.add(savePreset);
-        toolsMenu.add(openLogs);
-        bar.add(toolsMenu);
+                javax.swing.JOptionPane.INFORMATION_MESSAGE)));
+        bar.add(models);
+        return bar;
+    }
 
+    private static JMenuItem item(String text, KeyStroke accelerator, Runnable action) {
+        JMenuItem item = new JMenuItem(text);
+        item.setAccelerator(accelerator);
+        item.addActionListener(e -> action.run());
+        return item;
+    }
+
+    /** One toolbar row: the four places the app can be, as toggles. */
+    private JToolBar buildNavigation() {
+        JToolBar bar = new JToolBar();
+        bar.setFloatable(false);
+        bar.setBorder(BorderFactory.createEmptyBorder(4, 6, 4, 6));
+        ButtonGroup group = new ButtonGroup();
+        for (String card : new String[]{CARD_GENERATE, CARD_UPSCALE, CARD_CANVAS, CARD_MODELS}) {
+            JToggleButton button = new JToggleButton(card);
+            button.setFocusable(false);
+            button.addActionListener(e -> showCard(card));
+            group.add(button);
+            navButtons.put(card, button);
+            if (CARD_CANVAS.equals(card)) {
+                bar.addSeparator();
+            }
+            bar.add(button);
+        }
         return bar;
     }
 
@@ -396,15 +366,8 @@ public class MainFrame extends JFrame {
     /*  Navigation helpers                                                 */
     /* ================================================================== */
 
-    /**
-     * Switches the content panel to the named card, ensuring the panel is
-     * lazily created if needed, and updates sidebar selection.
-     *
-     * @param card       the card name (e.g. "Imagine", "Enhance", "Models")
-     * @param targetList the sidebar list to mark as selected
-     * @param index      the index to select in the target list
-     */
-    private void switchToCard(String card, JList<String> targetList, int index) {
+    /** Shows the named card, creating its panel on first use, and updates the toolbar. */
+    private void switchToCard(String card) {
         getOrCreatePanel(card);
         if (CARD_CANVAS.equals(card)) {
             workspaceShell.setCenterComponent(null);
@@ -412,10 +375,9 @@ public class MainFrame extends JFrame {
             workspaceShell.setCenterComponent(contentPanel);
             cardLayout.show(contentPanel, card);
         }
-        if (targetList != workflowList) workflowList.clearSelection();
-        if (targetList != managementList) managementList.clearSelection();
-        targetList.setSelectedIndex(index);
+        navButtons.get(card).setSelected(true);
         currentCard = card;
+        syncInspectorToCard(card);
     }
 
     /** The card on screen: Canvas, Imagine, Enhance or Models. */
@@ -423,13 +385,10 @@ public class MainFrame extends JFrame {
 
     /** Shows a card the way the menu, the palette and the sidebar do. */
     void showCard(String card) {
-        switch (card) {
-            case CARD_CANVAS -> switchToCard(CARD_CANVAS, workflowList, 0);
-            case CARD_GENERATE -> switchToCard(CARD_GENERATE, workflowList, 1);
-            case CARD_UPSCALE -> switchToCard(CARD_UPSCALE, workflowList, 2);
-            case CARD_MODELS -> switchToCard(CARD_MODELS, managementList, 0);
-            default -> throw new IllegalArgumentException("Unknown card: " + card);
+        if (!navButtons.containsKey(card)) {
+            throw new IllegalArgumentException("Unknown card: " + card);
         }
+        switchToCard(card);
     }
 
     CanvasPanel canvas() { return workspaceShell.getCanvas(); }
@@ -440,60 +399,6 @@ public class MainFrame extends JFrame {
             action.run();
             workspaceShell.getCanvas().requestFocusInWindow();
         }
-    }
-
-    private JPanel buildLegacySidebar() {
-        JPanel sidebarPanel = new JPanel(new BorderLayout(0, 0));
-        sidebarPanel.setBackground(DesignTokens.bgSurface());
-        sidebarPanel.setPreferredSize(new Dimension(170, 0));
-        sidebarPanel.setBorder(new SeparatorBorder());
-
-        JLabel brand = new JLabel("JForge");
-        brand.setFont(DesignTokens.fontBodyBold().deriveFont(13f));
-        brand.setForeground(DesignTokens.fgPrimary());
-        brand.setBorder(BorderFactory.createEmptyBorder(14, 20, 12, 20));
-        sidebarPanel.add(brand, BorderLayout.NORTH);
-
-        JPanel workflowSection = new JPanel();
-        workflowSection.setLayout(new BoxLayout(workflowSection, BoxLayout.Y_AXIS));
-        workflowSection.setOpaque(false);
-        workflowSection.setBorder(BorderFactory.createEmptyBorder(4, 0, 0, 0));
-
-        JLabel workflowHeader = new JLabel("WORKSPACE");
-        workflowHeader.setFont(DesignTokens.fontTiny());
-        workflowHeader.setForeground(DesignTokens.fgMuted());
-        workflowHeader.setBorder(BorderFactory.createEmptyBorder(4, 20, 4, 20));
-        workflowHeader.setAlignmentX(Component.LEFT_ALIGNMENT);
-        workflowSection.add(workflowHeader);
-        workflowList.setAlignmentX(Component.LEFT_ALIGNMENT);
-        workflowSection.add(workflowList);
-
-        JPanel managementSection = new JPanel();
-        managementSection.setLayout(new BoxLayout(managementSection, BoxLayout.Y_AXIS));
-        managementSection.setOpaque(false);
-
-        JLabel managementHeader = new JLabel("MANAGEMENT");
-        managementHeader.setFont(DesignTokens.fontTiny());
-        managementHeader.setForeground(DesignTokens.fgMuted());
-        managementHeader.setBorder(BorderFactory.createEmptyBorder(8, 20, 4, 20));
-        managementHeader.setAlignmentX(Component.LEFT_ALIGNMENT);
-        managementSection.add(managementHeader);
-        managementList.setAlignmentX(Component.LEFT_ALIGNMENT);
-        managementSection.add(managementList);
-
-        JPanel bottomSection = new JPanel();
-        bottomSection.setLayout(new BoxLayout(bottomSection, BoxLayout.Y_AXIS));
-        bottomSection.setOpaque(false);
-        bottomSection.setBorder(BorderFactory.createEmptyBorder(0, 0, 12, 0));
-        bottomSection.add(managementSection);
-
-        JPanel sidebarContent = new JPanel(new BorderLayout());
-        sidebarContent.setOpaque(false);
-        sidebarContent.add(workflowSection, BorderLayout.NORTH);
-        sidebarContent.add(bottomSection, BorderLayout.SOUTH);
-
-        sidebarPanel.add(sidebarContent, BorderLayout.CENTER);
-        return sidebarPanel;
     }
 
     private void syncInspectorToCard(String card) {
@@ -610,77 +515,6 @@ public class MainFrame extends JFrame {
     }
 
     /* ================================================================== */
-    /*  Sidebar renderer — HIG-inspired with rounded selection             */
-    /* ================================================================== */
-
-    /**
-     * Custom list cell renderer for the sidebar. Draws a rounded-rectangle
-     * selection background to match Apple HIG styling.
-     */
-    private static class SidebarRenderer extends JPanel implements ListCellRenderer<String> {
-        private final JLabel label = new JLabel();
-        private boolean selected;
-
-        /**
-         * Constructs the renderer panel with a border layout and empty insets.
-         */
-        SidebarRenderer() {
-            super(new BorderLayout());
-            setOpaque(false);
-            setBorder(BorderFactory.createEmptyBorder(1, 8, 1, 8));
-            label.setOpaque(false);
-            label.setBorder(BorderFactory.createEmptyBorder(0, 12, 0, 20));
-            add(label, BorderLayout.CENTER);
-        }
-
-        /**
-         * Configures the renderer component for each list cell, setting text and
-         * foreground color based on selection state.
-         *
-         * @param list         the JList being rendered
-         * @param value        the cell value (sidebar item name)
-         * @param index        the cell index
-         * @param isSelected   whether the cell is selected
-         * @param cellHasFocus whether the cell has keyboard focus
-         * @return this component configured for the cell
-         */
-        @Override
-        public Component getListCellRendererComponent(JList<? extends String> list,
-                                                       String value, int index,
-                                                       boolean isSelected, boolean cellHasFocus) {
-            this.selected = isSelected;
-            label.setText(value);
-            label.setFont(list.getFont().deriveFont(Font.PLAIN, 13f));
-            if (isSelected) {
-                label.setForeground(UIManager.getColor("List.selectionForeground"));
-            } else {
-                label.setForeground(list.getForeground());
-            }
-            return this;
-        }
-
-        /**
-         * Paints a rounded-rectangle selection background when the item is selected,
-         * before painting the normal component background.
-         *
-         * @param g the graphics context
-         */
-        @Override
-        protected void paintComponent(Graphics g) {
-            if (selected) {
-                Graphics2D g2 = (Graphics2D) g.create();
-                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                Color bg = UIManager.getColor("List.selectionBackground");
-                if (bg == null) bg = new Color(56, 117, 215);
-                g2.setColor(bg);
-                g2.fillRoundRect(0, 0, getWidth(), getHeight(), 8, 8);
-                g2.dispose();
-            }
-            super.paintComponent(g);
-        }
-    }
-
-    /* ================================================================== */
     /*  Status bar EP detection                                            */
     /* ================================================================== */
 
@@ -697,62 +531,5 @@ public class MainFrame extends JFrame {
         long mem = Runtime.getRuntime().maxMemory() / (1024 * 1024);
         return "EP: " + ep + "  \u2502  Cores: " + cores + "  \u2502  Heap: " + mem
                 + " MB  \u2502  Java " + Runtime.version();
-    }
-
-    /* ================================================================== */
-    /*  Separator border (top or right edge)                               */
-    /* ================================================================== */
-
-    /**
-     * A thin one-pixel border used as a visual separator between layout sections.
-     * Draws a line on the top or right edge depending on configuration.
-     */
-    private static class SeparatorBorder implements Border {
-        private final boolean top;
-        /**
-         * Creates a right-edge separator (the default sidebar divider).
-         */
-        SeparatorBorder() { this(false); }
-
-        /**
-         * Creates a separator on the specified edge.
-         *
-         * @param top true for a top-edge separator, false for a right-edge separator
-         */
-        SeparatorBorder(boolean top) { this.top = top; }
-        /**
-         * Returns the insets: 1 pixel on the top or right edge, 0 elsewhere.
-         *
-         * @param c the component (unused)
-         * @return the border insets
-         */
-        @Override public Insets getBorderInsets(Component c) {
-            return top ? new Insets(1, 0, 0, 0) : new Insets(0, 0, 0, 1);
-        }
-        /**
-         * Returns true since the border paints every pixel within its insets.
-         *
-         * @return true
-         */
-        @Override public boolean isBorderOpaque() { return true; }
-        /**
-         * Paints a single-pixel line on the configured edge.
-         *
-         * @param c      the component
-         * @param g      the graphics context
-         * @param x      the x origin
-         * @param y      the y origin
-         * @param width  the component width
-         * @param height the component height
-         */
-        @Override public void paintBorder(Component c, Graphics g,
-                                            int x, int y, int width, int height) {
-            g.setColor(UIManager.getColor("Separator.foreground"));
-            if (top) {
-                g.drawLine(x, y, x + width, y);
-            } else {
-                g.drawLine(x + width - 1, y, x + width - 1, y + height);
-            }
-        }
     }
 }

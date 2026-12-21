@@ -1,7 +1,5 @@
 package atri.palaash.jforge.ui.workspace;
 
-import atri.palaash.jforge.ui.design.DesignTokens;
-
 import javax.swing.*;
 import java.awt.*;
 
@@ -20,10 +18,11 @@ public class WorkspaceShell extends JPanel {
         this.inspector = new InspectorPanel();
         this.filmstrip = new FilmstripPanel();
 
+        toolRail.addSeparator();
+        canvas.addActionsTo(toolRail);
         centerHost.add(canvas, CARD_CANVAS);
-        centerHost.setBackground(DesignTokens.bgCanvas());
 
-        add(toolRail, BorderLayout.WEST);
+        add(toolRail, BorderLayout.NORTH);
         add(inspector, BorderLayout.EAST);
         add(filmstrip, BorderLayout.SOUTH);
         add(centerHost, BorderLayout.CENTER);

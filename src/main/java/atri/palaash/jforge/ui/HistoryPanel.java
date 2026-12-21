@@ -4,7 +4,6 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 
-import atri.palaash.jforge.ui.design.DesignTokens;
 
 import javax.swing.BorderFactory;
 import javax.swing.JScrollPane;
@@ -43,7 +42,6 @@ public class HistoryPanel extends JPanel {
     /** Build the panel with a single scrollable table. */
     public HistoryPanel() {
         super(new BorderLayout());
-        setBackground(DesignTokens.bgSurface());
         this.tableModel = new HistoryTableModel();
         JTable table = new JTable(tableModel);
         table.setFillsViewportHeight(true);
@@ -51,11 +49,8 @@ public class HistoryPanel extends JPanel {
         table.setShowHorizontalLines(true);
         table.setShowVerticalLines(false);
         table.setIntercellSpacing(new java.awt.Dimension(0, 1));
-        table.getTableHeader().setFont(DesignTokens.fontTiny());
-        table.setFont(DesignTokens.fontCaption());
         JScrollPane scroll = new JScrollPane(table);
         scroll.setBorder(BorderFactory.createEmptyBorder());
-        scroll.getViewport().setBackground(DesignTokens.bgSurface());
         add(scroll, BorderLayout.CENTER);
     }
 

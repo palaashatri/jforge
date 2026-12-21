@@ -1,33 +1,24 @@
 package atri.palaash.jforge.ui.workspace;
 
-import atri.palaash.jforge.ui.design.ComponentStyles;
-import atri.palaash.jforge.ui.design.DesignTokens;
-
 import javax.swing.*;
+import javax.swing.border.EmptyBorder;
 import java.awt.*;
 
 public class InspectorPanel extends JPanel {
     private final JPanel contentHost = new WidthTrackingPanel();
-    private final JLabel titleLabel = new JLabel("Inspector");
+    private final JLabel titleLabel = new JLabel("Settings");
 
     public InspectorPanel() {
         super(new BorderLayout());
-        setBackground(DesignTokens.bgSurface());
-        setPreferredSize(new Dimension(260, 0));
-        setBorder(ComponentStyles.separatorBorder(false));
+        setPreferredSize(new Dimension(280, 0));
         setMinimumSize(new Dimension(240, 0));
+        setBorder(BorderFactory.createMatteBorder(0, 1, 0, 0, new Color(128, 128, 128, 60)));
 
-        JPanel header = new JPanel(new BorderLayout());
-        header.setBackground(DesignTokens.bgSurface());
-        header.setBorder(BorderFactory.createEmptyBorder(10, 12, 8, 12));
-        ComponentStyles.styleSectionHeader(titleLabel);
-        titleLabel.setBorder(BorderFactory.createEmptyBorder(0,0,0,0));
-        titleLabel.setText("INSPECTOR");
-        header.add(titleLabel, BorderLayout.WEST);
-        add(header, BorderLayout.NORTH);
+        titleLabel.setFont(titleLabel.getFont().deriveFont(Font.BOLD));
+        titleLabel.setBorder(new EmptyBorder(8, 10, 6, 10));
+        add(titleLabel, BorderLayout.NORTH);
 
-        contentHost.setBackground(DesignTokens.bgSurface());
-        contentHost.setBorder(BorderFactory.createEmptyBorder(4, 8, 8, 8));
+        contentHost.setBorder(new EmptyBorder(4, 8, 8, 8));
         JScrollPane scroll = new JScrollPane(contentHost,
                 JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED, JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
         scroll.setBorder(BorderFactory.createEmptyBorder());
@@ -42,7 +33,7 @@ public class InspectorPanel extends JPanel {
     }
 
     public void setInspectorTitle(String title) {
-        titleLabel.setText(title.toUpperCase());
+        titleLabel.setText(title);
     }
 
     /** Fills the viewport's width, so content wraps instead of being cut off. */
