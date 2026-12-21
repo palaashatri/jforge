@@ -33,7 +33,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * typed engine API executable today, without a risky one-shot rewrite of the
  * 2800-line legacy service.
  *
- * <p>Honest limitations (documented in TRUTH.md): legacy pipelines select the
+ * <p>Honest limitations (documented in docs/TRUTH.md): legacy pipelines select the
  * scheduler internally by model id, so {@link GenerationRequest#scheduler()}
  * is advisory here; and {@code batchSize > 1} is executed as sequential runs
  * with derived seeds ({@link RequestMapper#seedFor}) until real batched

@@ -56,14 +56,14 @@ Force an execution provider with `-Djforge.ep=cpu|coreml|cuda|tensorrt|directml|
 
 ## Rules
 
-1. **A feature is done only when a user can reach it and it produces real output.** Scaffolding stays out of README, release notes and `TRUTH.md` scores until it is wired into the app or CLI and has a test that runs a real (small) model or a golden fixture.
+1. **A feature is done only when a user can reach it and it produces real output.** Scaffolding stays out of README, release notes and `docs/TRUTH.md` scores until it is wired into the app or CLI and has a test that runs a real (small) model or a golden fixture.
 2. Don't add new model families or features as more scaffolding packages. Finish and wire one at a time, or delete it.
 3. Don't claim GPU support from provider enumeration. Record which hardware was actually tested, by whom, and when.
 4. Never block the Swing EDT with model loading, inference or downloads; post results back with `SwingUtilities.invokeLater`.
 5. Downloads go to temp files and are moved into place only when complete. Validate archive paths, sanitise model IDs used in paths, and never log Hugging Face tokens.
 6. Pin dependency versions in `pom.xml`. Don't commit model weights, generated images or `target/`.
 7. Tests must not write into the real home directory: use `@TempDir`, and point components that persist files at it (`CanvasPanel.setMaskDirectory`). `CanvasPanelTest` used to create `~/.jforge/canvas-masks` on every run.
-8. A command named `validate` has to reject something. When you add a check that only parses or enumerates, say so in its output and in `TRUTH.md`.
+8. A command named `validate` has to reject something. When you add a check that only parses or enumerates, say so in its output and in `docs/TRUTH.md`.
 
 ## Git workflow and done
 
