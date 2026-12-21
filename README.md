@@ -18,6 +18,14 @@ and ships a headless CLI and an embeddable Java API.
 No GPU execution provider has been exercised in a recorded run;
 `java -jar jforge-universal.jar hardware` prints the evidence table.
 
+## Screenshots
+
+![Text-to-image workspace with prompt, settings and output tabs](assets/screenshots/imagine-workspace.png)
+
+![Model manager listing the registered models and their download state](assets/screenshots/model-manager.png)
+
+![Layered canvas workspace with the tool rail](assets/screenshots/canvas-workspace.png)
+
 ## Requirements
 
 - Java 21 or later
