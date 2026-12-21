@@ -1,8 +1,31 @@
 # JForge
 
-## Build / Run / Install
+JForge is a local-first, JVM-based generative-media workstation for Windows,
+macOS and Linux. It runs Stable Diffusion family models and Real-ESRGAN
+upscaling through ONNX Runtime with automatic GPU execution-provider selection,
+and ships a headless CLI and an embeddable Java API.
 
-Requires Java 21+ and Maven 3.8+.
+## Features
+
+- **Text-to-image** with Stable Diffusion 1.5 and SD Turbo (SDXL Base/Turbo and SD 3.5 are wired but have not been run yet)
+- **Image upscaling** with Real-ESRGAN, including before/after preview and overlapped tiling
+- **Model management**: automatic Hugging Face discovery, one-click download with resume/retry, manual ONNX import and PyTorch → ONNX conversion
+- **GPU acceleration**: picks the best available provider (CoreML, CUDA, TensorRT, DirectML, OpenVINO, ROCm) and falls back to CPU; force one with `-Djforge.ep=<provider>`
+- **Desktop workspace** with a layered canvas, recent-generation history and per-step progress
+- **Headless CLI** for generation, upscaling, video timelines, benchmarks, workflow validation, ComfyUI import/export and a local REST server
+- **Embeddable Java API** for running the engine without any UI
+
+No GPU execution provider has been exercised in a recorded run;
+`java -jar jforge-universal.jar hardware` prints the evidence table.
+
+## Requirements
+
+- Java 21 or later
+- Maven 3.8+ (to build from source)
+- macOS 10.15+ for CoreML acceleration; CUDA 12 + cuDNN for NVIDIA GPU acceleration
+- Python 3.8+ (optional) for PyTorch → ONNX model conversion
+
+## Build
 
 ```bash
 # Universal build (CPU, plus CoreML on macOS)
@@ -12,18 +35,50 @@ mvn clean package -DskipTests -Dort.artifactId=onnxruntime
 mvn clean package -DskipTests -Pgpu-windows   # Windows
 mvn clean package -DskipTests -Pgpu-linux     # Linux
 
-# Run from source
-mvn clean compile exec:java
-
-# Run tests
+# Run the test suite
 mvn -B test -Dort.artifactId=onnxruntime
 ```
 
-Pre-built fat JARs are published on GitHub Releases:
+## Run
+
+```bash
+# Run the desktop app from source
+mvn clean compile exec:java
+```
+
+Pre-built fat JARs are published on GitHub Releases; running one without arguments opens the desktop app:
 
 ```bash
 java -jar jforge-universal.jar
-java -jar jforge-nvidia.jar
+```
+
+## Usage
+
+The same engine is available without the UI:
+
+```bash
+# list registered models
+java -jar jforge-universal.jar model list
+
+# generate an image
+java -jar jforge-universal.jar generate --model sd_v15_onnx --prompt "a cat" --negative "blurry" --cfg 7.5 --seed 42 --backend auto
+
+# upscale an image
+java -jar jforge-universal.jar upscale --model realesrgan --image photo.png
+```
+
+Embed it in Java:
+
+```java
+try (JForge forge = JForge.create()) {
+    GenerationResult result = forge.generate(
+            GenerationRequest.builder()
+                    .model("sd_v15_onnx")
+                    .prompt("a cat")
+                    .steps(20)
+                    .build());
+    System.out.println(result.images().get(0).path());
+}
 ```
 
 ## License
